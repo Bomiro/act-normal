@@ -195,10 +195,10 @@ input,select{font-family:inherit}
   <div class="card how">
    <h2>كيفاش تلعب؟</h2>
    نتا و5 لاعبين آخرين مخبّيين وسط حشد ديال NPCs، وكلشي كيشبه لبعضو. غير <b>التصرف</b> ديالك هو اللي يقدر يفضحك.<br>
-   <span class="g">سرق</span> الحوايج اللي مضويين بالأخضر باش تربح النقاط.<br>
+   <span class="g">سرق</span> الحوايج اللي مضويين بالأخضر باش تربح النقاط — السرقة عادية بلا ما تهز يديك، حتى واحد ما غادي يلاحظك.<br>
    <b>الصفارة</b> ديالك نتا: صفّر فوقما بغيتي بزر الصفارة (ولا V)، ومن بعد تسنى <b>10 ثواني</b> باش تعاود — غير رد بالك، اللي قريب غادي يسمعك ويعرف جهتك!<br>
-   كل <b>60 ثانية</b>، صاحب أقل نقاط كيخرج من اللعبة — والنقاط ديال الآخرين مخبّية، ما غاديش تعرف واش سرقتي كفاية.<br>
-   شفتي شي واحد كيجري، كيتحرك جنباً، ولا كيدور بسرعة؟ هذاك لاعب! <b>اطعنو</b> بالسكين (ساكت) ولا <span class="r">ضربو بالمسدس</span> (كيعرفو بلاصتك) — القتلة الصحيحة <b>+100</b>، وإلا قتلتي NPC بريء <span class="r">−100</span> وكتتفضح.<br>
+   <b>ما كاينش إقصاء بالنقاط:</b> كلشي كيلعب حتى يسالي الوقت (5 دقائق) — إلا متّي كترجع بهوية جديدة وكتكمّل، و<b>أعلى نقاط في الأخير هو اللي يربح</b>. النقاط ديال الآخرين مخبّية، ما غاديش تعرف واش سرقتي كفاية.<br>
+   شفتي شي واحد كيجري، كيتحرك جنباً، ولا كيدور بسرعة؟ هذاك لاعب! <b>اطعنو</b> بالسكين (ساكت) ولا <span class="r">ضربو بالمسدس</span> من بعيد — <b>ما كاينة حتى علامة حمراء على القاتل</b>، كيبقى مخبّي وكيعرفو غير جهة الصوت. القتلة الصحيحة <b>+100</b>، وإلا قتلتي NPC بريء <span class="r">−100</span> غير في النقاط، بلا ما تتفضح.<br>
    امشي بشوية، وقف، دور غير بشوية… <b>تصرّف عادي</b>.<br>
    قرّب من شي شخصية واضغط زر <b>نسخ الشكل</b> (ولا R) باش تولي كتشبه ليها بالضبط — غادي يوليو جوج بنفس الشكل وما يقدروش يعرفوك بسرعة. النسخ كل <b>5 ثواني</b>، وإلا شافك شي واحد ونتا كتنسخ غادي يبقى شاك فيك.
   </div>
@@ -242,7 +242,7 @@ input,select{font-family:inherit}
  <div class="pill" id="hud-timer">5:00</div>
  <div class="pill" id="hud-alive">👥 6</div>
  <div class="pill" id="hud-fps">60 FPS</div>
- <div class="pill" id="hud-score"><span id="score-val">0</span><small>نقاطي • ❤ <span id="lives-val">3</span></small></div>
+ <div class="pill" id="hud-score"><span id="score-val">0</span><small>نقاطي • ⚔ <span id="kills-val">0</span> • ☠ <span id="deaths-val">0</span></small></div>
  <button class="sysbtn" id="btn-pause" aria-label="إيقاف"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
  <button class="sysbtn" id="btn-full" aria-label="ملء الشاشة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
  <canvas id="minimap" width="208" height="208"></canvas>
@@ -268,7 +268,7 @@ input,select{font-family:inherit}
 
 <div class="overlay" id="elim-overlay">
  <div class="panel">
-  <p id="elim-title">تم إقصاؤك!</p>
+  <p id="elim-title">متّي!</p>
   <div class="sub2" id="elim-sub">رجوع بعد…</div>
   <div id="respawn-count">3</div>
  </div>
