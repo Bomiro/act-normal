@@ -5,7 +5,8 @@ Amine sent (2026-12-22). Original code, art and text — no copied assets.
 
 ## How it plays
 You + 5 hidden players blend into a crowd of identical-looking NPCs.
-- Steal green-glowing objects for points.
+- Steal green-glowing objects for points — no raised-hands animation,
+  normal posture, item just disappears, no AI suspicion from the steal.
 - Morph-copy (Amine's ruling 2026-12-22, replaces the act-normal button):
   press near a character (<=3.2m) to become an exact duplicate of their look
   (outfit/hat/colours), 5s cooldown on the button. Morphing out of AI sight
@@ -15,10 +16,14 @@ You + 5 hidden players blend into a crowd of identical-looking NPCs.
   (or V / gamepad LB) whenever you want; 10s cooldown shown on the button.
   Nearby rivals hear it and learn your direction — taunt at your own risk.
   No forced/auto whistle. AI rivals also whistle occasionally by choice.
-- Every 60 seconds the lowest hidden score is eliminated. Rival scores stay hidden.
-- Stab (quiet) or shoot (loud, reveals you): killing a hidden player is +100,
-  killing an innocent NPC is −100 and exposes you.
-- 3 lives, 5:00 round, last alive or highest score wins.
+- No elimination by points (Amine's ruling 2026-12-22): everyone plays
+  until the timer ends. Rival scores stay hidden.
+- Stab (quiet) or shoot from far: NO red/reveal mark on the killer
+  (Amine's ruling 2026-12-22) — no marker, minimap dot or killfeed name;
+  others only hear the shot direction and AI investigate the area unless
+  they clearly saw the shooter. Kill +100, innocent NPC −100 (points only).
+- Unlimited respawns (new outfit each death), 5:00 round, highest score
+  at time-up wins (tie-break: kills, then fewest deaths).
 - AI rivals blend in, steal, occasionally slip up (sprint/strafe/snap-turn/
   following you) and hunt anyone whose behaviour looks human.
 
@@ -50,8 +55,9 @@ is Amine's verdict.
 - Vercel static deployment from this repo (`vercel.json`).
 - Tests: `tests/shots.mjs` (screenshots), `tests/verify.mjs` (logic),
   `tests/e2e-online.mjs` (two-client rooms vs `tests/broker.mjs` local MQTT),
-  `tests/respawn.mjs` (respawn movement + final-death standings + manual
-  whistle cooldown/audio).
+  `tests/respawn.mjs` (unlimited respawn movement + manual whistle
+  cooldown/audio + morph), `tests/rules.mjs` (no points elimination at
+  60s/120s, 4+ deaths, timer-end standings/tie-break),
 
 ## Credits
 Whistle sound: "Human whistling.ogg" by TwoWings, Wikimedia Commons
