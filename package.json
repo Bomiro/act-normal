@@ -1,0 +1,18 @@
+{
+  "dependencies": {
+    "mqtt": "^5.18.0",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "aedes": "^2.1.0",
+    "websocket-stream": "^5.5.2"
+  },
+  "name": "act-normal",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --format=iife --outfile=dist/game.js && cp index.html dist/index.html"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}
