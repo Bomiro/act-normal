@@ -91,7 +91,7 @@ input,select{font-family:inherit}
 #whistle-label{font-size:12.5px;color:#ffe9c9;text-shadow:0 1px 4px #000;margin-bottom:4px;font-weight:700}
 #whistle-bar{height:10px;border-radius:99px;background:rgba(0,0,0,.55);border:1px solid rgba(255,217,160,.35);overflow:hidden}
 #whistle-fill{height:100%;width:100%;background:linear-gradient(90deg,#2ea043,#7ee787);border-radius:99px;transition:width .2s linear}
-#whistle-fill.low{background:linear-gradient(90deg,#d64541,#ff9c8a)}
+#whistle-fill.low{background:linear-gradient(90deg,#e8a54b,#ffd9a0)}
 #suspicion{position:absolute;bottom:calc(58px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:13px;color:#ffd9a0;background:rgba(90,40,10,.55);border:1px solid rgba(255,180,90,.5);border-radius:999px;padding:4px 13px;opacity:0;transition:opacity .2s;direction:rtl;font-weight:700}
 #reveal-arrow{position:absolute;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);color:#7ee787;font-size:26px;text-shadow:0 2px 8px #000;display:none}
 #minimap{position:absolute;top:calc(96px + env(safe-area-inset-top));left:12px;width:104px;height:104px;border-radius:14px;border:1px solid rgba(255,217,160,.3);background:rgba(16,10,5,.5)}
@@ -110,12 +110,19 @@ input,select{font-family:inherit}
 #btn-steal{right:calc(34px + env(safe-area-inset-right));bottom:calc(180px + env(safe-area-inset-bottom));width:80px;height:80px;border-color:rgba(126,231,135,.75);color:#c9f7cf}
 #btn-steal.ready{background:rgba(46,160,67,.55);box-shadow:0 0 18px rgba(126,231,135,.6)}
 #btn-sprint{right:calc(132px + env(safe-area-inset-right));bottom:calc(148px + env(safe-area-inset-bottom));width:66px;height:66px}
-#btn-act{right:calc(52px + env(safe-area-inset-right));bottom:calc(276px + env(safe-area-inset-bottom));width:60px;height:60px}
+#btn-morph{right:calc(52px + env(safe-area-inset-right));bottom:calc(276px + env(safe-area-inset-bottom));width:64px;height:64px;--cd:0}
+#btn-morph.ready{border-color:rgba(216,207,192,.9);box-shadow:0 0 14px rgba(216,207,192,.45)}
+#btn-morph.cool{opacity:.7;background:conic-gradient(rgba(0,0,0,.62) calc(var(--cd)*1turn),rgba(20,12,6,.55) 0)}
+#morph-cd{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:900;color:#ffe9c9;text-shadow:0 2px 6px #000;pointer-events:none}
+#btn-whistle{right:calc(126px + env(safe-area-inset-right));bottom:calc(270px + env(safe-area-inset-bottom));width:66px;height:66px;--cd:0}
+#btn-whistle.ready{border-color:rgba(126,231,135,.85);color:#c9f7cf;box-shadow:0 0 14px rgba(126,231,135,.45)}
+#btn-whistle.cool{opacity:.75;background:conic-gradient(rgba(0,0,0,.62) calc(var(--cd)*1turn),rgba(20,12,6,.55) 0)}
+#whistle-cd{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:900;color:#ffe9c9;text-shadow:0 2px 6px #000;pointer-events:none}
 .sysbtn{position:absolute;top:calc(10px + env(safe-area-inset-top));width:44px;height:44px;border-radius:12px;background:rgba(16,10,5,.62);border:1px solid rgba(255,217,160,.35);color:#ffe9c9;display:flex;align-items:center;justify-content:center;pointer-events:auto}
 .sysbtn svg{width:24px;height:24px}
 #btn-pause{right:118px}
 #btn-full{right:170px}
-@media (max-height:480px){#btn-act{bottom:calc(238px + env(safe-area-inset-bottom))}#minimap{width:84px;height:84px}}
+@media (max-height:480px){#btn-morph{bottom:calc(238px + env(safe-area-inset-bottom))}#btn-whistle{bottom:calc(232px + env(safe-area-inset-bottom))}#minimap{width:84px;height:84px}}
 @media (max-width:560px){
  #btn-pause{top:calc(66px + env(safe-area-inset-top));right:12px}
  #btn-full{top:calc(66px + env(safe-area-inset-top));right:64px}
@@ -188,10 +195,12 @@ input,select{font-family:inherit}
   <div class="card how">
    <h2>كيفاش تلعب؟</h2>
    نتا و5 لاعبين آخرين مخبّيين وسط حشد ديال NPCs، وكلشي كيشبه لبعضو. غير <b>التصرف</b> ديالك هو اللي يقدر يفضحك.<br>
-   <span class="g">سرق</span> الحوايج اللي مضويين بالأخضر باش تربح النقاط وتصفّر عداد الصفارة. إلا سالا العداد (45 ثانية) غادي <b>تصفّر</b> وكلشي يعرف بلاصتك!<br>
+   <span class="g">سرق</span> الحوايج اللي مضويين بالأخضر باش تربح النقاط.<br>
+   <b>الصفارة</b> ديالك نتا: صفّر فوقما بغيتي بزر الصفارة (ولا V)، ومن بعد تسنى <b>10 ثواني</b> باش تعاود — غير رد بالك، اللي قريب غادي يسمعك ويعرف جهتك!<br>
    كل <b>60 ثانية</b>، صاحب أقل نقاط كيخرج من اللعبة — والنقاط ديال الآخرين مخبّية، ما غاديش تعرف واش سرقتي كفاية.<br>
    شفتي شي واحد كيجري، كيتحرك جنباً، ولا كيدور بسرعة؟ هذاك لاعب! <b>اطعنو</b> بالسكين (ساكت) ولا <span class="r">ضربو بالمسدس</span> (كيعرفو بلاصتك) — القتلة الصحيحة <b>+100</b>، وإلا قتلتي NPC بريء <span class="r">−100</span> وكتتفضح.<br>
-   امشي بشوية، وقف، دور غير بشوية… <b>تصرّف عادي</b>.
+   امشي بشوية، وقف، دور غير بشوية… <b>تصرّف عادي</b>.<br>
+   قرّب من شي شخصية واضغط زر <b>نسخ الشكل</b> (ولا R) باش تولي كتشبه ليها بالضبط — غادي يوليو جوج بنفس الشكل وما يقدروش يعرفوك بسرعة. النسخ كل <b>5 ثواني</b>، وإلا شافك شي واحد ونتا كتنسخ غادي يبقى شاك فيك.
   </div>
 
   <div class="card">
@@ -243,7 +252,7 @@ input,select{font-family:inherit}
  <div id="suspicion">⚠ تصرفك مشبوه!</div>
  <div id="toast"></div>
  <div id="whistle-wrap">
-  <div id="whistle-label">الصفارة بعد <span id="whistle-num">45</span> — سرق باش تصفّرها</div>
+  <div id="whistle-label"><span id="whistle-label-text">الصفارة جاهزة — صفّر فوقما بغيتي</span> <span id="whistle-num"></span></div>
   <div id="whistle-bar"><div id="whistle-fill"></div></div>
  </div>
  <div id="joy"><div id="joy-knob"></div></div>
@@ -251,7 +260,8 @@ input,select{font-family:inherit}
  <button class="abtn" id="btn-shoot" aria-label="مسدس"><svg viewBox="0 0 48 48" fill="currentColor"><path d="M6 14h30l2 6H24l3 14h-8l-3-12H8l-2-8Z"/><rect x="34" y="11" width="8" height="5" rx="1"/></svg></button>
  <button class="abtn" id="btn-steal" aria-label="سرقة"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M14 20 Q24 8 34 20 L38 40 Q24 46 10 40Z" fill="currentColor" stroke="none" opacity=".85"/><path d="M18 20 Q24 12 30 20"/><circle cx="24" cy="31" r="4.5" fill="#140d08" stroke="none"/></svg></button>
  <button class="abtn" id="btn-sprint" aria-label="جري"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="8" r="4.5" fill="currentColor" stroke="none"/><path d="M28 16 L20 26 L26 32 L24 42M20 26 L12 30M28 16 L36 22 L42 20M26 32 L34 38 L40 36"/></svg></button>
- <button class="abtn" id="btn-act" aria-label="تصرّف عادي"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="24" cy="12" r="6"/><path d="M24 20v12M14 26h20M24 32l-7 11M24 32l7 11"/></svg></button>
+ <button class="abtn" id="btn-whistle" aria-label="صفارة"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h18l14-6v8l-9 3"/><circle cx="20" cy="31" r="11" fill="currentColor" stroke="none" opacity=".9"/><circle cx="20" cy="31" r="4" fill="#140d08" stroke="none"/><path d="M38 30q4 4 0 9M42 26q7 8 0 17" opacity=".85"/></svg><span id="whistle-cd"></span></button>
+ <button class="abtn" id="btn-morph" aria-label="نسخ الشكل"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="17" cy="15" r="6"/><path d="M8 38q2-9 9-9t9 9" opacity=".65"/><circle cx="33" cy="15" r="6"/><path d="M24 38q2-9 9-9t9 9"/><path d="M21 24h7M25 20l4 4-4 4"/></svg><span id="morph-cd"></span></button>
 </div>
 
 <div id="countdown">3</div>
