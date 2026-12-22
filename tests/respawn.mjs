@@ -1,6 +1,7 @@
 // Regression: respawn must return a MOVING visible character every time
 // (Amine 2026-12-22: 1st respawn camera moved but character frozen in place;
-// dying again blocked him and never returned him to the game).
+// dying again blocked him. Later ruling same day: unlimited respawns, no
+// elimination by points — death 3, 4, ... all return to the game).
 // Uses __AN.step() to advance simulation deterministically (headless fps ~1).
 import {createRequire} from 'module';import fs from 'fs';import os from 'os';import path from 'path';
 const req=createRequire('/home/hatch/workspace/avatar-fight/package.json');
@@ -29,17 +30,17 @@ const meshDist=(a,b)=>Math.hypot(a.meshX-b.meshX,a.meshZ-b.meshZ);
 await p.evaluate(()=>{window.__AN.start('western');window.__AN.teleport(0,0);window.__AN.setCamYaw(Math.PI)});
 await step(0.5);
 
-// deaths 1 (stab) and 2 (shoot): respawn, overlay cleared, mesh moves
-for(const [n,weapon] of [[1,'stab'],[2,'shoot']]){
+// deaths 1-4 (stab/shoot alternating): unlimited respawns, mesh moves
+for(const [n,weapon] of [[1,'stab'],[2,'shoot'],[3,'stab'],[4,'shoot']]){
   const killed=await p.evaluate(w=>window.__AN.killPlayer(w),weapon);
   ok(`death ${n} (${weapon}) applied`,killed===true);
   await step(0.5);
   const dead=await player(),deadUi=await ui();
-  ok(`death ${n}: dead + ELIMINATED overlay`,dead.alive===false&&deadUi.elim,`lives=${dead.lives}`);
+  ok(`death ${n}: dead + ELIMINATED overlay`,dead.alive===false&&deadUi.elim,`deaths=${dead.deaths}`);
   await step(4); // through 3.2s countdown
   const back=await player(),backUi=await ui();
   ok(`death ${n}: respawned alive, overlay cleared`,back.alive===true&&!backUi.elim&&backUi.grey!=='1',
-    `lives=${back.lives} pos=(${back.x.toFixed(2)},${back.z.toFixed(2)}) mesh=(${back.meshX.toFixed(2)},${back.meshZ.toFixed(2)}) overlay=${backUi.elim}`);
+    `deaths=${back.deaths} pos=(${back.x.toFixed(2)},${back.z.toFixed(2)}) mesh=(${back.meshX.toFixed(2)},${back.meshZ.toFixed(2)}) overlay=${backUi.elim}`);
   ok(`death ${n}: mesh at logical pos`,Math.hypot(back.meshX-back.x,back.meshZ-back.z)<0.05,
     `gap=${Math.hypot(back.meshX-back.x,back.meshZ-back.z).toFixed(3)}`);
   await p.evaluate(()=>window.__AN.setCamYaw(Math.PI));
@@ -60,19 +61,6 @@ for(const [n,weapon] of [[1,'stab'],[2,'shoot']]){
   if(n===1)await p.screenshot({path:'shots/14-respawn-moved.png'});
 }
 
-// death 3 (final life): proper game-over standings, NOT a frozen overlay
-await p.evaluate(()=>window.__AN.killPlayer('stab'));
-await step(0.5);
-const finalDead=await player();
-ok('death 3: final life lost',finalDead.alive===false&&finalDead.lives===0,`lives=${finalDead.lives}`);
-await step(5);
-for(let i=0;i<14;i++){const u=await ui();if(u.end)break;await p.waitForTimeout(500)} // end overlay after short delay
-const endUi=await ui();
-ok('death 3: not stuck on ELIMINATED overlay',!endUi.elim,`overlay=${endUi.elim} mode=${endUi.mode}`);
-ok('death 3: standings / game-over shown',endUi.mode==='ended'&&endUi.end&&endUi.standings>0,
-  `mode=${endUi.mode} endOverlay=${endUi.end} standingsChars=${endUi.standings}`);
-await p.screenshot({path:'shots/15-final-death-standings.png'});
-
 // AI hidden player: killed -> respawn -> mesh glued + moves again
 await p.evaluate(()=>window.__AN.start('western'));
 await step(0.5);
@@ -80,7 +68,7 @@ const victimId=await p.evaluate(()=>{const a=window.__AN.state().ents.find(e=>e.
 await p.evaluate(()=>window.__AN.killAi());
 await step(4.5);
 const aiBack=await p.evaluate(id=>window.__AN.state().ents.find(e=>e.id===id),victimId);
-ok('AI respawned alive',!!aiBack&&aiBack.alive&&aiBack.lives===2,
+ok('AI respawned alive',!!aiBack&&aiBack.alive&&aiBack.deaths>=1,
   aiBack?`pos=(${aiBack.x.toFixed(2)},${aiBack.z.toFixed(2)}) mesh=(${aiBack.meshX.toFixed(2)},${aiBack.meshZ.toFixed(2)})`:'');
 if(aiBack){
   ok('AI mesh glued after respawn',Math.hypot(aiBack.meshX-aiBack.x,aiBack.meshZ-aiBack.z)<0.05,
@@ -126,18 +114,18 @@ let timingOk=false,timingInfo='';
 for(let attempt=0;attempt<4&&!timingOk;attempt++){
   await p.evaluate(()=>{window.__AN.start('western');window.__AN.teleport(0,0)});
   await step(0.5);
-  const lives0=(await player()).lives;
+  const deaths0=(await player()).deaths;
   const blew=await p.evaluate(()=>window.__AN.whistle());
   if(!blew){timingInfo='could not blow';continue}
   let died=false;
   for(let i=0;i<9;i++){await step(1);const s=await player();
-    if(!s.alive||s.lives<lives0){died=true;break}}
+    if(!s.alive||s.deaths>deaths0){died=true;break}}
   if(died){timingInfo=`attempt ${attempt}: AI killed idle whistler, retrying`;console.log(timingInfo);continue}
   const blocked=await p.evaluate(()=>window.__AN.whistle());
   const cdAt9=(await player()).whistleCd;
   await step(1.5);
   const readyState=await player();
-  if(!readyState.alive||readyState.lives<lives0){timingInfo='died before ready check, retrying';continue}
+  if(!readyState.alive||readyState.deaths>deaths0){timingInfo='died before ready check, retrying';continue}
   const playsBefore2=(await p.evaluate(()=>window.__AN.whistleAudio())).plays;
   const wAgain=await p.evaluate(()=>window.__AN.whistle());
   const audio3=await p.evaluate(()=>window.__AN.whistleAudio());
