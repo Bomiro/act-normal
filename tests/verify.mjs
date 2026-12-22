@@ -59,15 +59,15 @@ await p.keyboard.up('KeyW');
 const wallPos=await p.evaluate(()=>window.__AN.state().player);
 ok('wall collision stops player before building',wallPos.z>-9.6&&wallPos.z<-8.45,'z='+wallPos.z.toFixed(2));
 
-// steal scoring + whistle reset
-await p.evaluate(()=>{window.__AN.start('western');window.__AN.setWhistle(7);window.__AN.giveScore(0)});
+// steal scoring (manual whistle: stealing touches no whistle timer)
+await p.evaluate(()=>{window.__AN.start('western');window.__AN.giveScore(0)});
 await p.waitForTimeout(500);
 const stole=await p.evaluate(()=>window.__AN.stealNearest());
 await p.waitForTimeout(400);
 const stSteal=await p.evaluate(()=>window.__AN.state().player);
 ok('steal succeeds',stole===true);
 ok('steal adds score',stSteal.score>=40,'score='+stSteal.score);
-ok('steal resets whistle to ~45',stSteal.whistle>42,'whistle='+stSteal.whistle.toFixed(1));
+ok('steal leaves manual whistle ready',stSteal.whistleCd<=0,'whistleCd='+stSteal.whistleCd.toFixed(1));
 
 // wrong kill penalty
 await p.evaluate(()=>{window.__AN.giveScore(200)});
@@ -86,11 +86,15 @@ ok('stab AI hits',aiKill===true);
 ok('kill hidden player +100',stAi.player.score===200,'score='+stAi.player.score);
 ok('AI lost a life',stAi.ents.some(e=>e.kind==='ai'&&e.lives===2));
 
-// whistle blow at zero reveals + resets
-await p.evaluate(()=>window.__AN.setWhistle(0.01));
-await p.waitForTimeout(2600);
+// manual whistle: press = blow + exactly 10s cooldown, no auto-whistle
+const w1=await p.evaluate(()=>window.__AN.whistle());
 const stW=await p.evaluate(()=>window.__AN.state().player);
-ok('whistle resets after blow',stW.whistle>42,'whistle='+stW.whistle.toFixed(1));
+ok('manual whistle blows on press',w1===true&&stW.whistleCd>9,'whistleCd='+stW.whistleCd.toFixed(1));
+const w2=await p.evaluate(()=>window.__AN.whistle());
+ok('whistle blocked during 10s cooldown',w2===false);
+await p.evaluate(()=>window.__AN.step(10.5));
+const stW2=await p.evaluate(()=>window.__AN.state().player);
+ok('whistle ready again after 10s',stW2.whistleCd<=0,'whistleCd='+stW2.whistleCd.toFixed(1));
 
 // 60s elimination: lowest score eliminated
 await p.evaluate(()=>{window.__AN.start('souk');window.__AN.giveScore(500)});
