@@ -54,11 +54,11 @@ const G={
   mode:'menu', // menu | lobby | playing | ended
   mapId:settings.map,map:null,mapGroup:null,
   ents:[],npcs:[],items:[],player:null,
-  time:0,roundLen:300,nextElim:60,elimCount:0,
+  time:0,roundLen:300,
   camYaw:0,camPitch:0.34,paused:false,over:false,
   online:false,isHost:false,seed:1,rng:Math.random,
   suspicion:0,lastDir:null,sharpTurn:0,stepT:0,chirpT:5,
-  countdownT:0,respawnT:0,elimOverlayT:0,
+  countdownT:0,respawnT:0,hear:null,
 };
 let toastT=null;
 function toast(msg,ms=2600){
@@ -208,23 +208,14 @@ function makeEnt(kind,name,outfit,x,z,rng){
   const char=makeCharacter(outfit);
   char.g.position.set(x,0,z);
   G.mapGroup.add(char.g);
-  // reveal marker (hidden)
-  const marker=new THREE.Group();
-  const cone=new THREE.Mesh(new THREE.ConeGeometry(0.22,0.5,4),
-    mat(0xff5252,{emissive:0xaa1111}));
-  cone.rotation.x=Math.PI;cone.position.y=2.35;marker.add(cone);
-  const ring=new THREE.Mesh(new THREE.RingGeometry(0.42,0.55,24),
-    new THREE.MeshBasicMaterial({color:0xff5252,transparent:true,opacity:0.85,side:THREE.DoubleSide}));
-  ring.rotation.x=-Math.PI/2;ring.position.y=0.04;marker.add(ring);
-  marker.visible=false;char.g.add(marker);
   const ent={
-    id:kind+'-'+(entSeq++),kind,name,char,marker,outfit,
+    id:kind+'-'+(entSeq++),kind,name,char,outfit,
     pos:char.g.position,heading:rng()*Math.PI*2,speed:0,curSpeed:0,
-    score:0,lives:3,alive:true,deadT:0,eliminated:false,
+    score:0,kills:0,deaths:0,alive:true,deadT:0,left:false,
     whistleCd:0,whistleAiT:14+rng()*26,morphCd:0,morphAiT:16+rng()*30,path:[],pauseT:rng()*2,lookYaw:0,lookT:rng()*3,
     state:'blend',target:null,suspects:new Map(),thinkT:rng()*0.5,
     slipT:6+rng()*10,slipKind:null,slipDur:0,stealCd:2+rng()*5,badItem:-1,badItemT:0,
-    revealT:0,stunT:0,attackCd:0,actT:0,walkPhase:rng()*10,
+    stunT:0,attackCd:0,investigate:null,walkPhase:rng()*10,
     stuckT:0,anchorX:x,anchorZ:z,detourT:0,detourX:x,detourZ:z,pathGoal:null,
     netX:x,netZ:z,netHeading:0,netSpeed:0,remoteId:null,
     baseSpeed:1.5+rng()*0.32,
@@ -499,8 +490,8 @@ function startRound(opts={}){
     G.npcs.push(e);
   }
   spawnItems(rng);
-  G.time=0;G.nextElim=60;G.elimCount=0;G.over=false;G.paused=false;
-  G.suspicion=0;G.countdownT=3.2;G.respawnT=0;G.elimEnded=false;
+  G.time=0;G.over=false;G.paused=false;
+  G.suspicion=0;G.countdownT=3.2;G.respawnT=0;G.hear=null;
   G.camYaw=G.player.heading+Math.PI;
   G.mode='playing';
   $('menu').style.display='none';
@@ -539,9 +530,12 @@ function burst(x,y,z,color=0x51ff7a,n=16){
   const pts=new THREE.Points(geo,new THREE.PointsMaterial({color,size:0.11,transparent:true,opacity:1}));
   scene.add(pts);bursts.push({pts,vel,t:0.7});
 }
-function reveal(ent,dur=4){
-  ent.revealT=Math.max(ent.revealT,dur);
-  ent.marker.visible=true;
+// NO revealing mark on a killer/shooter/whistler (Amine's ruling
+// 2026-12-22): no red marker, no minimap dot, no through-wall indicator.
+// A sound only gives a brief DIRECTION cue, never exact identity/position.
+function hearDirection(ent,dur=1.6){
+  if(ent===G.player)return;
+  G.hear={x:ent.pos.x,z:ent.pos.z,t:dur};
 }
 function addScore(ent,delta,why){
   ent.score+=delta;
@@ -577,16 +571,31 @@ function attack(attacker,weapon,fromNet=false){
     const pan=attacker===G.player?0:clamp((attacker.pos.x-G.player.pos.x)/18,-1,1);
     const vol=attacker===G.player?1:clamp(1-dist2d(attacker,G.player)/42,0.15,1);
     SFX.shoot(pan,vol);
-    reveal(attacker,3.2);
-    // every AI hears the shot direction
-    for(const ai of G.ents)if(ai.kind==='ai'&&ai!==attacker&&ai.alive)
-      ai.suspects.set(attacker.id,(ai.suspects.get(attacker.id)||0)+0.85);
+    hearDirection(attacker);
+    // AI reaction is fair: only an AI that clearly SAW the shooter (close,
+    // line of sight, facing him) knows who it was. Everyone else just hears
+    // a shot and investigates the general area — the killer stays hidden.
+    for(const ai of G.ents){
+      if(ai.kind!=='ai'||ai===attacker||!ai.alive)continue;
+      const d=dist2d(ai,attacker);
+      const saw=d<19&&losClear(ai.pos.x,ai.pos.z,attacker.pos.x,attacker.pos.z)&&
+        Math.cos(angDiff(ai.heading,Math.atan2(attacker.pos.x-ai.pos.x,attacker.pos.z-ai.pos.z)))>0.15;
+      if(saw)ai.suspects.set(attacker.id,(ai.suspects.get(attacker.id)||0)+1.25);
+      else if(d<42){
+        const a=Math.random()*Math.PI*2,r=3+Math.random()*4;
+        ai.investigate={x:attacker.pos.x+Math.sin(a)*r,
+          z:attacker.pos.z+Math.cos(a)*r,t:9};
+        ai.path=[];
+      }
+    }
   }
   const target=nearestTarget(attacker,weapon);
   if(weapon==='shoot'){
-    const tx=target?target.pos.x:attacker.pos.x+Math.sin(attacker.heading)*18;
-    const tz=target?target.pos.z:attacker.pos.z+Math.cos(attacker.heading)*18;
-    tracer(attacker.pos.x+Math.sin(attacker.heading)*0.5,1.42,attacker.pos.z+Math.cos(attacker.heading)*0.5,tx,1.25,tz);
+    // muzzle flash only — no tracer line pointing back at the shooter
+    tracer(attacker.pos.x+Math.sin(attacker.heading)*0.5,1.42,
+      attacker.pos.z+Math.cos(attacker.heading)*0.5,
+      attacker.pos.x+Math.sin(attacker.heading)*0.5,1.42,
+      attacker.pos.z+Math.cos(attacker.heading)*0.5);
   }
   if(!target)return null;
   // online: victim/host resolves; still show locally
@@ -600,33 +609,29 @@ function attack(attacker,weapon,fromNet=false){
 function applyKill(attacker,target,weapon){
   if(!target.alive)return;
   target.alive=false;target.deadT=3.2;target.curSpeed=0;target.path=[];
-  target.marker.visible=false;
   burst(target.pos.x,1.2,target.pos.z,target.kind==='npc'?0xff9c8a:0xff5252,22);
   if(target.kind==='npc'){
+    // penalty is points only — no visual mark/stun betraying the killer
     addScore(attacker,-100,'قتلتي NPC بريء!');
-    reveal(attacker,4.5);attacker.stunT=Math.max(attacker.stunT,1.1);
-    feed(`<b>${attacker.name}</b> قتل NPC بريء 😬`);
+    feed(`NPC بريء مات 😬`);
     if(attacker===G.player)SFX.hurt();
     // crowd scatters a bit
     for(const n of G.npcs)if(n.alive&&dist2d(n,target)<7){n.pauseT=0;n.slipDur=1.2;n.slipKind='scatter'}
   }else{
-    target.lives--;
+    // No elimination by points and no limited lives (Amine's ruling
+    // 2026-12-22): death only means respawn; everyone plays until time-up.
+    target.deaths++;attacker.kills++;
     addScore(attacker,100,'صيدتي لاعب مخبّي!');
-    feed(`<b>${attacker.name}</b> ⚔ <b>${target.name}</b>`);
+    feed(`☠ <b>${target.name}</b> مات`); // victim only — killer stays hidden
     if(target===G.player){
       SFX.death();
       $('grey').style.opacity=1;
-      $('elim-title').textContent=target.lives>0?'تم إقصاؤك!':'خرجتي من اللعبة!';
-      $('elim-sub').textContent=target.lives>0?`قتلك ${attacker.name} — رجوع بعد…`:`قتلك ${attacker.name}`;
+      $('elim-title').textContent='متّي!';
+      $('elim-sub').textContent='قتلك لاعب مخبّي — غادي ترجع، ما كاينش خروج حتى يسالي الوقت';
       $('elim-overlay').classList.add('on');
-      $('respawn-count').textContent=target.lives>0?'3':'✕';
-      G.respawnT=3.2;G.elimEnded=false;
+      $('respawn-count').textContent='3';
+      G.respawnT=3.2;
     }else if(attacker===G.player)SFX.coin();
-    if(target.lives<=0){
-      target.eliminated=true;
-      feed(`<b>${target.name}</b> خرج نهائياً`);
-      checkRoundEnd();
-    }
   }
   updateHud(true);
 }
@@ -637,7 +642,6 @@ function swapCharacter(ent){
   const old=ent.char;
   const fresh=makeCharacter(ent.outfit);
   fresh.g.position.copy(ent.pos);fresh.g.rotation.y=ent.heading;
-  fresh.g.add(ent.marker);
   G.mapGroup.remove(old.g);G.mapGroup.add(fresh.g);
   ent.char=fresh;
   ent.pos=fresh.g.position;
@@ -697,30 +701,25 @@ function respawn(ent){
   ent.char.body.rotation.x=0;ent.char.body.position.y=0;
   ent.outfit=randomOutfit(rng,G.map.theme);
   swapCharacter(ent);
-  ent.stunT=0;ent.revealT=0;ent.curSpeed=0;ent.marker.visible=false;ent.morphCd=0;
+  ent.stunT=0;ent.curSpeed=0;ent.morphCd=0;ent.investigate=null;
   if(ent===G.player){
     $('grey').style.opacity=0;
     $('elim-overlay').classList.remove('on');
     toast('رجعتي بهوية جديدة — تصرّف عادي',2600);
   }
+  if(G.online&&(ent===G.player||(G.isHost&&ent.kind==='ai')))
+    NET.send({t:'respawn',id:ent.kind==='ai'?ent.id:null,outfit:ent.outfit});
   updateHud(true);
 }
 function stealItem(ent,item,fromNet=false){
   if(!item.active||!ent.alive)return false;
+  // Stealing is invisible (Amine's ruling 2026-12-22): no raised-hands
+  // animation, no effect/marker/sound for others, no AI suspicion from the
+  // steal itself. The character stays in normal walk/idle posture, the
+  // item simply disappears, feedback is only on the thief's own HUD.
   item.active=false;item.mesh.visible=false;item.respawnT=14;
   addScore(ent,item.value,'سرقة ناجحة');
-  burst(item.x,item.y+0.5,item.z,0x51ff7a,18);
-  if(ent===G.player)SFX.steal();
-  else if(dist2d(ent,G.player)<13)SFX.coin();
-  // witnesses: AI that saw the steal get suspicious
-  for(const ai of G.ents){
-    if(ai.kind!=='ai'||ai===ent||!ai.alive)continue;
-    const d=dist2d(ai,ent);
-    if(d<15&&losClear(ai.pos.x,ai.pos.z,ent.pos.x,ent.pos.z)){
-      const facing=Math.cos(angDiff(ai.heading,Math.atan2(ent.pos.x-ai.pos.x,ent.pos.z-ai.pos.z)));
-      if(facing>0.25)ai.suspects.set(ent.id,(ai.suspects.get(ent.id)||0)+0.75);
-    }
-  }
+  if(ent===G.player)SFX.steal(); // own ears only
   if(G.online&&!fromNet&&(ent===G.player||(G.isHost&&ent.kind==='ai')))
     NET.send({t:'steal',item:item.idx,score:ent.score,ai:ent.kind==='ai'?ent.id:null});
   updateHud(true);
@@ -739,13 +738,12 @@ const WHISTLE_COOLDOWN=10;
 function whistleBlow(ent,fromNet=false){
   if(!ent.alive||ent.whistleCd>0)return false;
   ent.whistleCd=WHISTLE_COOLDOWN;
-  // direction tell for the human player hearing a rival; a player's own
-  // whistle only raises suspicion by earshot (below), never a free hunt
-  if(ent!==G.player)reveal(ent,1.4);
+  // voluntary tell: sound + brief direction cue only, never a red mark
+  hearDirection(ent);
   const pan=ent===G.player?0:clamp((ent.pos.x-G.player.pos.x)/16,-1,1);
   const vol=ent===G.player?1:clamp(1-dist2d(ent,G.player)/46,0.12,1);
   SFX.whistle(pan,vol);
-  feed(`🎵 <b>${ent.name}</b> صفّر!`);
+  feed(`🎵 شي واحد صفّر!`);
   if(ent===G.player)toast('صفّرتي! اللي قريب سمعك — الصفارة الجاية بعد 10 ثواني',2600);
   for(const ai of G.ents)if(ai.kind==='ai'&&ai!==ent&&ai.alive&&dist2d(ai,ent)<26)
     ai.suspects.set(ent.id,(ai.suspects.get(ent.id)||0)+0.3);
@@ -759,39 +757,18 @@ function playerWhistle(){
   if(p.whistleCd>0){toast(`تسنى ${Math.ceil(p.whistleCd)} ثواني باش تصفّر مرة أخرى`,1500);return false}
   return whistleBlow(p);
 }
-function eliminateLowest(){
-  const alive=hiddenPlayers().filter(e=>e.alive||e.lives>0).filter(e=>!e.eliminated);
-  if(alive.length<=1)return;
-  let lowest=alive[0];
-  for(const e of alive){
-    if(e.score<lowest.score||(e.score===lowest.score&&e.lives<lowest.lives))lowest=e;
-  }
-  lowest.eliminated=true;lowest.alive=false;lowest.deadT=999;lowest.lives=0;
-  lowest.marker.visible=false;
-  feed(`⏱ <b>${lowest.name}</b> خرج — أقل نقاط`);
-  SFX.elim();
-  if(G.online&&G.isHost)NET.send({t:'elim',id:lowest.id});
-  if(lowest===G.player){
-    $('grey').style.opacity=1;
-    $('elim-title').textContent='خرجتي!';
-    $('elim-sub').textContent='أقل نقاط هاد الدقيقة — السرقة هي النجاة';
-    $('respawn-count').textContent='✕';
-    $('elim-overlay').classList.add('on');
-    setTimeout(()=>{if(G.mode==='playing')endRound()},2600);
-  }else{
-    toast(`خرج ${lowest.name} — أقل نقاط`,2800);
-  }
-  checkRoundEnd();
-  updateHud(true);
-}
-function checkRoundEnd(){
-  if(G.over)return;
-  const alive=hiddenPlayers().filter(e=>!e.eliminated);
-  if(alive.length<=1)endRound();
+function tickClock(dt){
+  // The round ends ONLY when the timer reaches zero (Amine's ruling
+  // 2026-12-22): no elimination by points at any mark.
+  if(G.over||G.mode!=='playing')return;
+  G.time+=dt;
+  if(G.time>=G.roundLen)endRound();
 }
 function standings(){
-  return hiddenPlayers().map(e=>({name:e.name,score:e.score,alive:!e.eliminated,me:e===G.player,lives:e.lives}))
-    .sort((a,b)=>(b.alive-a.alive)||(b.score-a.score));
+  return hiddenPlayers().filter(e=>!e.left)
+    .map(e=>({name:e.name,score:e.score,kills:e.kills,deaths:e.deaths,
+      me:e===G.player}))
+    .sort((a,b)=>(b.score-a.score)||(b.kills-a.kills)||(a.deaths-b.deaths));
 }
 function endRound(fromNet=false){
   if(G.over)return;
@@ -800,10 +777,10 @@ function endRound(fromNet=false){
   const st=standings();
   const winner=st[0];
   const iWon=winner&&winner.me;
-  $('end-title').textContent=iWon?'🏆 ربحتي!':(G.player.eliminated?'خرجتي من الجولة':'سالات الجولة');
-  $('end-sub').textContent=winner?`الفائز: ${winner.name} بـ ${winner.score} نقطة`:'';
+  $('end-title').textContent=iWon?'🏆 ربحتي!':'سالات الجولة';
+  $('end-sub').textContent=winner?`الفائز: ${winner.name} بـ ${winner.score} نقطة`:''; 
   $('standings').innerHTML=st.map((s,i)=>
-    `<tr class="${s.me?'me':''}"><td>${i+1}. ${s.name}${s.alive?'':' ✕'}</td><td>${s.score}</td></tr>`).join('');
+    `<tr class="${s.me?'me':''}"><td>${i+1}. ${s.name}</td><td>${s.score}</td><td>⚔ ${s.kills} • ☠ ${s.deaths}</td></tr>`).join('');
   $('elim-overlay').classList.remove('on');
   $('grey').style.opacity=0;
   setTimeout(()=>$('end-overlay').classList.add('on'),900);
@@ -856,7 +833,6 @@ function aiObserve(ai,dt){
     if(e.curSpeed>2.5)gain+=dt*1.15;            // sprinting
     else if(e.curSpeed>2.05)gain+=dt*0.4;       // too fast for NPC
     if(e.slipDur>0&&(e.slipKind==='strafe'||e.slipKind==='snap'))gain+=dt*1.3;
-    if(e.revealT>0)gain+=dt*1.6;
     if(e===G.player&&G.suspicion>0.55)gain+=dt*0.9;
     if(gain>0){
       const prox=clamp(1.25-d/19,0.35,1.25);
@@ -873,7 +849,7 @@ function updateAi(ai,dt){
   const rng=G.rng,diff=DIFF[settings.diff];
   if(!ai.alive){
     ai.deadT-=dt;
-    if(ai.deadT<=0&&ai.lives>0&&!ai.eliminated)respawn(ai);
+    if(ai.deadT<=0)respawn(ai);
     ai.char.animate(dt,0,{dead:true});
     return;
   }
@@ -926,12 +902,30 @@ function updateAi(ai,dt){
         followPath(ai,dt,speed,2.6);
         if(!ai.path.length&&d>2.4){ai.suspects.delete(hunt.id);ai.state='blend';wanderTarget(ai,rng)}
       }else steer(ai,dt,hunt.pos.x,hunt.pos.z,speed,2.8);
-      // shoot a revealed far target sometimes (hard)
-      if(settings.diff==='hard'&&hunt.revealT>0&&d>6&&d<17&&ai.attackCd<=0&&rng()<0.5){
+      // shoot a far hunt target sometimes (hard) — only one they already
+      // identified by behaviour/sight, never by a mark
+      if(settings.diff==='hard'&&d>6&&d<17&&ai.attackCd<=0&&rng()<0.5){
         ai.heading=Math.atan2(hunt.pos.x-ai.pos.x,hunt.pos.z-ai.pos.z);
         attack(ai,'shoot');
         ai.suspects.delete(hunt.id);
       }
+    }
+  }else if(ai.investigate){
+    // heard a shot: go look at the general area, no exact identity known
+    ai.state='investigate';ai.target=null;
+    ai.investigate.t-=dt;
+    const ix=ai.investigate.x,iz=ai.investigate.z;
+    const d=Math.hypot(ix-ai.pos.x,iz-ai.pos.z);
+    if(ai.investigate.t<=0){ai.investigate=null;ai.path=[];wanderTarget(ai,rng)}
+    else if(d<1.6){
+      ai.curSpeed=0;ai.lookT-=dt;
+      if(ai.lookT<=0){ai.lookT=1.2+rng()*1.6;ai.lookYaw=(rng()-0.5)*1.8;
+        ai.heading+=(rng()-0.5)*1.4}
+    }else{
+      if(ai.thinkT<=0||!ai.path.length){
+        ai.path=pathTo(ai.pos.x,ai.pos.z,ix,iz);ai.thinkT=1.2}
+      if(!followPath(ai,dt,2.35,1.7)&&!ai.path.length){
+        ai.investigate=null;wanderTarget(ai,rng)}
     }
   }else{
     ai.state='blend';
@@ -969,16 +963,11 @@ function updateAi(ai,dt){
       }
       if(item&&bd<26){
         if(bd<1.9){
-          ai.curSpeed=0;
-          ai.heading=angLerp(ai.heading,Math.atan2(item.x-ai.pos.x,item.z-ai.pos.z),dt*5);
-          ai.actT+=dt;
-          if(ai.actT>0.55){
-            ai.actT=0;
-            stealItem(ai,item);
-            ai.stealCd=diff.stealCd[0]+rng()*(diff.stealCd[1]-diff.stealCd[0]);
-            ai.path=[];
-            wanderTarget(ai,rng);
-          }
+          // instant, normal posture — no pause/pose that betrays the thief
+          stealItem(ai,item);
+          ai.stealCd=diff.stealCd[0]+rng()*(diff.stealCd[1]-diff.stealCd[0]);
+          ai.path=[];
+          wanderTarget(ai,rng);
         }else{
           if(ai.thinkT<=0){ai.path=pathTo(ai.pos.x,ai.pos.z,item.x,item.z);ai.thinkT=1.4}
           followPath(ai,dt,ai.baseSpeed*1.12,1.7);
@@ -1126,7 +1115,7 @@ function playerSteal(){
   if(G.mode!=='playing'||G.paused||G.countdownT>0)return;
   const p=G.player;if(!p.alive)return;
   const item=nearestItem(p,2.45);
-  if(item){p.char.actNormal();stealItem(p,item)}
+  if(item)stealItem(p,item); // normal posture, hands stay down
   else toast('قرّب من شي حاجة مضوية بالأخضر باش تسرقها',1700);
 }
 function toggleFullscreen(){
@@ -1159,22 +1148,8 @@ function updatePlayer(dt){
     p.char.animate(dt,0,{dead:true});
     if(G.respawnT>0){
       G.respawnT-=dt;
-      if(p.lives>0&&!p.eliminated)
-        $('respawn-count').textContent=Math.max(0,Math.ceil(G.respawnT));
-      if(G.respawnT<=0){
-        if(p.lives>0&&!p.eliminated)respawn(p);
-        else if(!G.elimEnded){
-          // final death: never leave the player stuck on the ELIMINATED
-          // overlay — solo goes to standings, online spectates (host keeps
-          // simulating AI for the room) with the overlay cleared.
-          G.elimEnded=true;
-          if(G.online){
-            $('grey').style.opacity=0;
-            $('elim-overlay').classList.remove('on');
-            toast('خرجتي من الجولة — كتفرّج حتى تسالي',3400);
-          }else if(!G.over)endRound(true);
-        }
-      }
+      $('respawn-count').textContent=Math.max(0,Math.ceil(G.respawnT));
+      if(G.respawnT<=0)respawn(p); // unlimited respawns until time-up
     }
     return;
   }
@@ -1278,8 +1253,9 @@ function updateHud(force){
   setText('hud-timer',mm+':'+String(ss).padStart(2,'0'));
   $('hud-timer').classList.toggle('warn',remain<31);
   setText('score-val',String(p.score));
-  setText('lives-val',String(Math.max(0,p.lives)));
-  const alive=hiddenPlayers().filter(e=>!e.eliminated).length;
+  setText('kills-val',String(p.kills));
+  setText('deaths-val',String(p.deaths));
+  const alive=hiddenPlayers().filter(e=>!e.left).length;
   setText('hud-alive','👥 '+alive);
   const w=Math.max(0,p.whistleCd);
   setText('whistle-label-text',w>0?'الصفارة بعد':'الصفارة جاهزة — صفّر فوقما بغيتي');
@@ -1303,16 +1279,12 @@ function updateHud(force){
   $('btn-steal').classList.toggle('ready',!!nearestItem(p,2.45)&&p.alive);
   $('btn-stab').classList.toggle('cool',p.attackCd>0);
   $('btn-shoot').classList.toggle('cool',p.attackCd>0);
-  // reveal arrow toward nearest revealed rival
-  let best=null,bd=1e9;
-  for(const e of G.ents){
-    if(e===p||!e.alive||e.revealT<=0)continue;
-    const d=dist2d(p,e);if(d<bd){bd=d;best=e}
-  }
+  // direction arrow for a heard whistle/shot only — no exact position,
+  // no marker on the character, nothing through walls beyond direction
   const arrow=$('reveal-arrow');
-  if(best){
+  if(G.hear&&G.hear.t>0){
     arrow.style.display='block';
-    const ang=Math.atan2(best.pos.x-p.pos.x,best.pos.z-p.pos.z);
+    const ang=Math.atan2(G.hear.x-p.pos.x,G.hear.z-p.pos.z);
     const rel=ang-(G.camYaw+Math.PI);
     arrow.style.transform=`translateX(-50%) rotate(${(-rel*180/Math.PI).toFixed(0)}deg)`;
   }else arrow.style.display='none';
@@ -1331,12 +1303,6 @@ function drawMinimap(){
   }
   g.fillStyle='#51ff7a';
   for(const it of G.items)if(it.active){g.beginPath();g.arc(px(it.x),pz(it.z),3.4,0,7);g.fill()}
-  for(const e of G.ents){
-    if(e===G.player||!e.alive||e.revealT<=0)continue;
-    g.fillStyle='#ff5252';
-    g.beginPath();g.arc(px(e.pos.x),pz(e.pos.z),6,0,7);g.fill();
-    g.strokeStyle='#fff';g.lineWidth=2;g.stroke();
-  }
   const p=G.player;
   g.save();g.translate(px(p.pos.x),pz(p.pos.z));
   g.rotate(Math.atan2(Math.sin(p.heading),-Math.cos(p.heading))+Math.PI);
@@ -1571,8 +1537,8 @@ const NET={
     const sender=G.ents.find(e=>e.remoteId===m.from);
     if(m.t==='state'&&sender){
       sender.netX=m.x;sender.netZ=m.z;sender.netHeading=m.h;sender.netSpeed=m.sp;
-      sender.score=m.score;sender.lives=m.lives;
-      if(m.alive&&!sender.alive&&!sender.eliminated){
+      sender.score=m.score;sender.kills=m.kills||0;sender.deaths=m.deaths||0;
+      if(m.alive&&!sender.alive){
         sender.alive=true;sender.char.body.rotation.x=0;
       }
       if(m.ais&&!G.isHost){
@@ -1580,13 +1546,12 @@ const NET={
           const ai=G.ents.find(e=>e.id===a.id);
           if(!ai)continue;
           ai.netX=a.x;ai.netZ=a.z;ai.netHeading=a.h;ai.netSpeed=a.sp;
-          ai.score=a.score;ai.lives=a.lives;
+          ai.score=a.score;ai.kills=a.kills||0;ai.deaths=a.deaths||0;
           ai.pos.x=lerp(ai.pos.x,a.x,0.55);ai.pos.z=lerp(ai.pos.z,a.z,0.55);
           ai.heading=angLerp(ai.heading,a.h,0.55);
           ai.curSpeed=a.sp;
-          if(a.alive&&!ai.alive&&!ai.eliminated){ai.alive=true;ai.char.body.rotation.x=0}
+          if(a.alive&&!ai.alive){ai.alive=true;ai.char.body.rotation.x=0}
           if(!a.alive&&ai.alive){ai.alive=false;ai.deadT=3.2}
-          ai.eliminated=!!a.elim;
           ai.char.g.rotation.y=ai.heading;
         }
       }
@@ -1595,17 +1560,15 @@ const NET={
       const stealer=m.ai?G.ents.find(e=>e.id===m.ai):sender;
       if(item&&item.active&&stealer){
         item.active=false;item.mesh.visible=false;item.respawnT=14;
-        stealer.score=m.score;
-        burst(item.x,item.y+0.5,item.z,0x51ff7a,14);
+        stealer.score=m.score; // item just disappears, nothing betrays thief
       }
     }else if(m.t==='kill'&&sender){
       const target=allActors().find(e=>e.id===m.target);
       const attacker=(m.attacker&&G.ents.find(e=>e.id===m.attacker))||sender;
       if(!target)return;
-      if(m.weapon==='shoot'){attacker.char.shootPose();reveal(attacker,3.2);
+      if(m.weapon==='shoot'){attacker.char.shootPose();hearDirection(attacker);
         SFX.shoot(clamp((attacker.pos.x-G.player.pos.x)/18,-1,1),
           clamp(1-dist2d(attacker,G.player)/42,0.15,1));
-        tracer(attacker.pos.x,1.42,attacker.pos.z,target.pos.x,1.25,target.pos.z);
       }else attacker.char.stab();
       if(target===G.player||target.kind==='npc'||(target.kind==='ai'&&G.isHost)){
         applyKill(attacker,target,m.weapon);
@@ -1620,32 +1583,19 @@ const NET={
     }else if(m.t==='morph'&&sender){
       const who=m.id?G.ents.find(e=>e.id===m.id):sender;
       if(who&&m.outfit){who.outfit=m.outfit;swapCharacter(who);who.morphCd=MORPH_COOLDOWN}
+    }else if(m.t==='respawn'&&sender){
+      const who=m.id?G.ents.find(e=>e.id===m.id):sender;
+      if(who&&m.outfit){who.outfit=m.outfit;who.alive=true;who.deadT=0;
+        who.char.body.rotation.x=0;swapCharacter(who)}
     }else if(m.t==='whistle'&&sender){
       const w=G.ents.find(e=>e.id===m.id)||sender;
       whistleBlow(w,true);
-    }else if(m.t==='elim'){
-      const target=G.ents.find(e=>e.id===m.id||e.remoteId===m.id);
-      if(target&&!target.eliminated){
-        target.eliminated=true;target.alive=false;target.lives=0;target.deadT=999;
-        feed(`⏱ <b>${target.name}</b> خرج — أقل نقاط`);
-        SFX.elim();
-        if(target===G.player){
-          $('grey').style.opacity=1;
-          $('elim-title').textContent='خرجتي!';
-          $('elim-sub').textContent='أقل نقاط هاد الدقيقة';
-          $('respawn-count').textContent='✕';
-          $('elim-overlay').classList.add('on');
-          setTimeout(()=>{if(G.mode==='playing')endRound(true)},2600);
-        }
-        checkRoundEnd();updateHud(true);
-      }
     }else if(m.t==='end'){
       endRound(true);
     }else if(m.t==='pleave'&&sender){
       feed(`<b>${sender.name}</b> خرج من الغرفة`);
-      sender.eliminated=true;sender.alive=false;
+      sender.left=true;sender.alive=false;
       sender.char.g.visible=false;
-      checkRoundEnd();
     }
   },
   tick(dt){
@@ -1656,12 +1606,12 @@ const NET={
     const p=G.player;
     const msg={t:'state',x:+p.pos.x.toFixed(2),z:+p.pos.z.toFixed(2),
       h:+p.heading.toFixed(3),sp:+p.curSpeed.toFixed(2),
-      score:p.score,lives:p.lives,alive:p.alive};
+      score:p.score,kills:p.kills,deaths:p.deaths,alive:p.alive};
     if(G.isHost){
       msg.ais=G.ents.filter(e=>e.kind==='ai').map(ai=>({
         id:ai.id,x:+ai.pos.x.toFixed(2),z:+ai.pos.z.toFixed(2),
         h:+ai.heading.toFixed(3),sp:+ai.curSpeed.toFixed(2),
-        score:ai.score,lives:ai.lives,alive:ai.alive,elim:ai.eliminated}));
+        score:ai.score,kills:ai.kills,deaths:ai.deaths,alive:ai.alive}));
     }
     this.send(msg);
   },
@@ -1815,14 +1765,7 @@ function loop(now){
       if(Math.abs(G.countdownT-Math.round(G.countdownT))<dt)SFX.count(G.countdownT<0.3);
       if(G.countdownT<=0)cd.style.display='none';
     }
-    if(!G.over){
-      G.time+=dt;
-      if(G.time>=G.nextElim&&G.time<G.roundLen-5){
-        G.nextElim+=60;G.elimCount++;
-        if(!G.online||G.isHost)eliminateLowest();
-      }
-      if(G.time>=G.roundLen)endRound();
-    }
+    tickClock(dt);
     updatePlayer(dt);
     for(const e of G.ents){
       if(e===G.player)continue;
@@ -1833,10 +1776,8 @@ function loop(now){
         }else updateAi(e,dt);
       }
       else if(e.kind==='remote')updateRemote(e,dt);
-      if(e.revealT>0){e.revealT-=dt;if(e.revealT<=0)e.marker.visible=false}
     }
-    if(G.player.revealT>0){G.player.revealT-=dt;
-      if(G.player.revealT<=0)G.player.marker.visible=false}
+    if(G.hear){G.hear.t-=dt;if(G.hear.t<=0)G.hear=null}
     for(const n of G.npcs)updateNpc(n,dt);
     // items pulse / respawn
     const t=now/1000;
@@ -1848,13 +1789,9 @@ function loop(now){
         if(ring){const s=1+Math.sin(t*3.4+it.idx)*0.14;ring.scale.set(s,s,1)}
       }else{
         it.respawnT-=dt;
-        if(it.respawnT<=0){it.active=true;it.mesh.visible=true;
-          burst(it.x,it.y+0.5,it.z,0x51ff7a,10)}
+        if(it.respawnT<=0){it.active=true;it.mesh.visible=true}
       }
     }
-    // reveal markers bob
-    for(const e of G.ents)if(e.marker.visible)
-      e.marker.children[0].position.y=2.35+Math.sin(t*5)*0.09;
     G.chirpT-=dt;
     if(G.chirpT<=0){G.chirpT=4+Math.random()*7;chirp(G.map.theme)}
     NET.tick(dt);
@@ -1920,17 +1857,20 @@ window.__AN={
     player:G.player?{x:G.player.pos.x,z:G.player.pos.z,heading:G.player.heading,
       meshX:G.player.char.g.position.x,meshZ:G.player.char.g.position.z,
       camX:camera.position.x,camZ:camera.position.z,
-      score:G.player.score,lives:G.player.lives,alive:G.player.alive,
-      whistleCd:G.player.whistleCd,morphCd:G.player.morphCd,outfit:G.player.outfit,speed:G.player.curSpeed}:null,
+      score:G.player.score,kills:G.player.kills,deaths:G.player.deaths,alive:G.player.alive,
+      whistleCd:G.player.whistleCd,morphCd:G.player.morphCd,outfit:G.player.outfit,speed:G.player.curSpeed,marked:false,armR:+G.player.char.armR.rotation.x.toFixed(3)}:null,
+    hearT:G.hear?+G.hear.t.toFixed(2):0,
+    standings:standings(),
     ents:G.ents.map(e=>({id:e.id,kind:e.kind,name:e.name,score:e.score,
-      lives:e.lives,alive:e.alive,elim:e.eliminated,x:e.pos.x,z:e.pos.z,
-      meshX:e.char.g.position.x,meshZ:e.char.g.position.z,state:e.state,pathLen:e.path.length,pauseT:+e.pauseT.toFixed(1),stealCd:+e.stealCd.toFixed(1),speed:+e.curSpeed.toFixed(2),stuckT:+e.stuckT.toFixed(1)})),
+      kills:e.kills,deaths:e.deaths,alive:e.alive,left:e.left,x:e.pos.x,z:e.pos.z,
+      meshX:e.char.g.position.x,meshZ:e.char.g.position.z,state:e.state,marked:false,armR:+e.char.armR.rotation.x.toFixed(3),target:e.target?e.target.id:null,suspects:Object.fromEntries(e.suspects),investigate:!!e.investigate,pathLen:e.path.length,pauseT:+e.pauseT.toFixed(1),stealCd:+e.stealCd.toFixed(1),speed:+e.curSpeed.toFixed(2),stuckT:+e.stuckT.toFixed(1)})),
     npcs:G.npcs.length,npcPos:G.npcs.map(e=>({x:e.pos.x,z:e.pos.z,alive:e.alive,speed:e.curSpeed,outfit:e.outfit})),
     itemsActive:G.items.filter(i=>i.active).length,
     camYaw:G.camYaw}),
   step:(seconds)=>{const dt=0.05;let t=0;
     while(t<seconds&&G.mode==='playing'&&!G.paused){t+=dt;
       if(G.countdownT>0)G.countdownT-=dt;
+      tickClock(dt);if(G.mode!=='playing')break;
       updatePlayer(dt);
       for(const e of G.ents){if(e===G.player)continue;
         if(e.kind==='ai'){if(G.online&&!G.isHost)e.char.animate(dt,e.alive?e.curSpeed:0,{dead:!e.alive});else updateAi(e,dt)}
@@ -1938,12 +1878,27 @@ window.__AN={
       for(const n of G.npcs)updateNpc(n,dt);
       updateCamera(dt)}},
   teleport:(x,z)=>{G.player.pos.x=x;G.player.pos.z=z},
+  setHeading:h=>{G.player.heading=h},
+  placeEnt:(id,x,z,heading)=>{const e=G.ents.find(e=>e.id===id);if(!e)return false;
+    e.pos.x=x;e.pos.z=z;if(heading!==undefined)e.heading=heading;
+    e.path=[];e.pauseT=99;return true},
+  moveNpcsAway:(x,z)=>{for(const n of G.npcs){n.pos.x=x;n.pos.z=z;n.path=[];n.pauseT=99}},
+  whistleEnt:id=>{const e=G.ents.find(e=>e.id===id);return e?whistleBlow(e):false},
+  nearestItemPos:()=>{const it=nearestItem(G.player,99);
+    return it?{x:it.x,z:it.z,idx:it.idx}:null},
+  stealEnt:id=>{const e=G.ents.find(e=>e.id===id);if(!e)return false;
+    const it=nearestItem(e,99);if(!it)return false;
+    e.pos.x=it.x;e.pos.z=it.z+1.2;return stealItem(e,it)},
   setCamYaw:y=>{G.camYaw=y},
   giveScore:(n)=>{G.player.score=n},
   whistle:()=>playerWhistle(),
   morph:()=>playerMorph(),
   whistleAudio:()=>({...whistleStats}),
-  forceElim:()=>eliminateLowest(),
+  setTime:t=>{G.time=t},
+  setStats:(arr)=>{hiddenPlayers().forEach((e,i)=>{const a=arr[i];if(!a)return;
+    e.score=a.score??e.score;e.kills=a.kills??e.kills;e.deaths=a.deaths??e.deaths})},
+  killEntByPlayer:id=>{const e=G.ents.find(x=>x.id===id);
+    if(!e||!e.alive)return false;applyKill(G.player,e,'stab');return true},
   stealNearest:()=>{const it=nearestItem(G.player,99);
     if(it){G.player.pos.x=it.x;G.player.pos.z=it.z+1.2;return stealItem(G.player,it)}return false},
   attack:(w)=>playerAttack(w||'stab'),
