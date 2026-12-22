@@ -1,13 +1,29 @@
-// Procedural WebAudio SFX + ambience. No external files.
+// WebAudio SFX + ambience. Mostly procedural; the whistle is a real
+// public-domain human whistle recording bundled in whistle-data.js.
+import {WHISTLE_MP3_B64} from './whistle-data.js';
 let ctx=null,master=null,volume=0.8,ambientNodes=[];
+let whistleBuf=null,whistleDecoding=false;
+export const whistleStats={decoded:false,plays:0,duration:0};
+function loadWhistle(){
+  if(!ctx||whistleBuf||whistleDecoding)return;
+  whistleDecoding=true;
+  try{
+    const bin=atob(WHISTLE_MP3_B64),bytes=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+    ctx.decodeAudioData(bytes.buffer.slice(0)).then(buf=>{
+      whistleBuf=buf;whistleStats.decoded=true;whistleStats.duration=buf.duration;
+    }).catch(()=>{whistleDecoding=false});
+  }catch(e){whistleDecoding=false}
+}
 export function setVolume(v){volume=v;if(master)master.gain.value=v*0.9}
 export function initAudio(){
-  if(ctx){if(ctx.state==='suspended')ctx.resume();return}
+  if(ctx){if(ctx.state==='suspended')ctx.resume();loadWhistle();return}
   try{
     ctx=new (window.AudioContext||window.webkitAudioContext)();
     master=ctx.createGain();master.gain.value=volume*0.9;
     const comp=ctx.createDynamicsCompressor();
     master.connect(comp);comp.connect(ctx.destination);
+    loadWhistle();
   }catch(e){ctx=null}
 }
 function env(g,t0,a,peak,dur){
@@ -43,7 +59,20 @@ export const SFX={
   steal(){tone(880,0.14,'triangle',0.2);tone(1318,0.2,'triangle',0.18,null,0.07);noise(0.12,0.06,5000,'highpass')},
   coin(){tone(1568,0.1,'square',0.07);tone(2093,0.18,'square',0.06,null,0.06)},
   whistle(pan=0,vol=1){
-    // two-tone referee whistle with vibrato-ish warble
+    if(!ctx)return;
+    loadWhistle();
+    if(whistleBuf){
+      // real human whistle recording (public domain, see whistle-data.js)
+      const src=ctx.createBufferSource();src.buffer=whistleBuf;
+      const g=ctx.createGain();g.gain.value=0.95*vol;
+      let out=g;
+      if(pan&&ctx.createStereoPanner){const p=ctx.createStereoPanner();
+        p.pan.value=Math.max(-1,Math.min(1,pan));g.connect(p);out=p}
+      src.connect(g);out.connect(master);src.start();
+      whistleStats.plays++;
+      return;
+    }
+    // fallback only until the recording finishes decoding
     for(let i=0;i<3;i++)tone(2350+((i%2)*260),0.16,'square',0.10*vol,2350,i*0.17,pan);
     noise(0.5,0.05*vol,3200,'bandpass',0,pan,2.5);
   },
