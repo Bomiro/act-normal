@@ -84,7 +84,7 @@ await p.waitForTimeout(400);
 const stAi=await p.evaluate(()=>window.__AN.state());
 ok('stab AI hits',aiKill===true);
 ok('kill hidden player +100',stAi.player.score===200,'score='+stAi.player.score);
-ok('AI lost a life',stAi.ents.some(e=>e.kind==='ai'&&e.lives===2));
+ok('AI death counted (no lives limit)',stAi.ents.some(e=>e.kind==='ai'&&e.deaths===1));
 
 // manual whistle: press = blow + exactly 10s cooldown, no auto-whistle
 const w1=await p.evaluate(()=>window.__AN.whistle());
@@ -96,15 +96,24 @@ await p.evaluate(()=>window.__AN.step(10.5));
 const stW2=await p.evaluate(()=>window.__AN.state().player);
 ok('whistle ready again after 10s',stW2.whistleCd<=0,'whistleCd='+stW2.whistleCd.toFixed(1));
 
-// 60s elimination: lowest score eliminated
-await p.evaluate(()=>{window.__AN.start('souk');window.__AN.giveScore(500)});
-await p.waitForTimeout(800);
-await p.evaluate(()=>window.__AN.forceElim());
-await p.waitForTimeout(500);
-const stElim=await p.evaluate(()=>window.__AN.state());
-ok('elimination removes exactly one rival',stElim.ents.filter(e=>e.elim).length===1,
-  JSON.stringify(stElim.ents.map(e=>[e.name,e.score,e.elim])));
-ok('player with high score survives elimination',!stElim.ents.find(e=>e.kind==='player').elim);
+// NO elimination by points (Amine 2026-12-22): lowest scorer crosses the
+// 60s and 120s marks still playing, and can still score afterwards
+await p.evaluate(()=>{window.__AN.start('souk');window.__AN.giveScore(-500);
+  window.__AN.setTime(59)});
+await p.evaluate(()=>window.__AN.step(2)); // crosses 60s
+let stElim=await p.evaluate(()=>window.__AN.state());
+ok('nobody eliminated at 60s mark',stElim.mode==='playing'&&stElim.ents.length===6&&
+  stElim.ents.every(e=>!e.left),JSON.stringify(stElim.ents.map(e=>[e.name,e.score,e.left])));
+await p.evaluate(()=>{window.__AN.setTime(119);window.__AN.step(2)}); // crosses 120s
+stElim=await p.evaluate(()=>window.__AN.state());
+ok('nobody eliminated at 120s mark',stElim.mode==='playing'&&stElim.ents.length===6&&
+  stElim.ents.every(e=>!e.left));
+if(!stElim.player.alive)await p.evaluate(()=>window.__AN.step(4));
+const lowBefore=(await p.evaluate(()=>window.__AN.state().player)).score;
+await p.evaluate(()=>window.__AN.stealNearest());
+await p.waitForTimeout(300);
+const lowAfter=(await p.evaluate(()=>window.__AN.state().player)).score;
+ok('lowest scorer still scores after 120s',lowAfter>lowBefore,lowBefore+' -> '+lowAfter);
 
 // AI actually moves/steals over time (slip/hunt basics: positions change, some score)
 await p.evaluate(()=>window.__AN.start('office'));
