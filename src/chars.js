@@ -112,7 +112,7 @@ export function makeCharacter(outfit){
   const gg=mesh(geo.gunGrip,mat(0x4a2f18),0,-0.08,-0.02);gg.rotation.x=0.35;gun.add(gg);
   armR.add(gun);
 
-  let phase=Math.random()*10,actT=0,stabT=0,shootT=0;
+  let phase=Math.random()*10,stabT=0,shootT=0;
   function animate(dt,speed,opts={}){
     const moving=speed>0.15;
     phase+=dt*(moving?speed*2.6:1.6);
@@ -131,13 +131,6 @@ export function makeCharacter(outfit){
     }else if(shootT>0){shootT-=dt;
       armR.rotation.x=-1.5;gun.visible=true;
       if(shootT<=0){gun.visible=false;armR.rotation.x=sw*0.85}
-    }else if(actT>0){actT-=dt;
-      // "act normal" pose: look around, scratch head, shift weight
-      const t=1-actT/2.2;
-      headG.rotation.y=Math.sin(t*Math.PI*3)*0.7;
-      armR.rotation.x=-2.6+Math.sin(t*Math.PI*6)*0.25;
-      body.rotation.z=Math.sin(t*Math.PI*2)*0.05;
-      if(actT<=0)armR.rotation.x=sw*0.85;
     }else{
       armR.rotation.x=sw*0.85;
     }
@@ -146,7 +139,7 @@ export function makeCharacter(outfit){
   }
   function clampAmp(s){return Math.min(0.85,0.32+s*0.14)}
   return{g,body,headG,armR,knife,gun,animate,
-    stab(){stabT=0.32},shootPose(){shootT=0.55},actNormal(){actT=2.2},
+    stab(){stabT=0.32},shootPose(){shootT=0.55},
     setWeapon(w){knife.visible=w==='knife';gun.visible=w==='gun'}};
 }
 
