@@ -3,7 +3,7 @@ import mqtt from 'mqtt';
 import {clamp,lerp,mulberry,angLerp,angDiff,mat,texMat,TEX} from './lib.js';
 import {makeCharacter,randomOutfit} from './chars.js';
 import {buildMap,MAP_META} from './maps.js';
-import {initAudio,setVolume,SFX,startAmbience,stopAmbience,chirp} from './audio.js';
+import {initAudio,setVolume,SFX,startAmbience,stopAmbience,chirp,whistleStats} from './audio.js';
 
 const $=id=>document.getElementById(id);
 const settings=Object.assign({name:'',map:'western',diff:'normal',quality:'auto',volume:80,btnSize:100,btnOp:90,fps:false,aiFill:true},
@@ -104,24 +104,102 @@ function segAabb(x1,z1,x2,z2,c){
   return tmax>0.02&&tmin<0.98;
 }
 function dist2d(a,b){return Math.hypot(a.pos.x-b.pos.x,a.pos.z-b.pos.z)}
+// --- nav grid: A* over a 1m grid blocked by colliders (expanded by body
+// radius), path smoothed by line-of-sight. The old route-graph segments
+// crossed buildings/desks/stalls, so bots walked into obstacles forever.
+function pointBlocked(x,z,pad=0.42){
+  if(Math.abs(x)>G.map.bounds.x||Math.abs(z)>G.map.bounds.z)return true;
+  for(const c of G.map.colliders)
+    if(x>c.x1-pad&&x<c.x2+pad&&z>c.z1-pad&&z<c.z2+pad)return true;
+  return false;
+}
+function walkClear(x1,z1,x2,z2,pad=0.42){
+  for(const c of G.map.colliders){
+    if(segAabb(x1,z1,x2,z2,{x1:c.x1-pad,x2:c.x2+pad,z1:c.z1-pad,z2:c.z2+pad}))
+      return false;
+  }
+  return true;
+}
+function navGrid(){
+  if(G.map._nav)return G.map._nav;
+  const cell=1,bx=G.map.bounds.x,bz=G.map.bounds.z;
+  const nx=Math.ceil(bx*2/cell)+1,nz=Math.ceil(bz*2/cell)+1;
+  const blocked=new Uint8Array(nx*nz);
+  for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
+    const x=-bx+i*cell,z=-bz+j*cell;
+    if(pointBlocked(x,z,0.48))blocked[j*nx+i]=1;
+  }
+  G.map._nav={cell,bx,bz,nx,nz,blocked};
+  return G.map._nav;
+}
 function pathTo(fromX,fromZ,toX,toZ){
-  const R=G.map.routes;
-  const start=R.nearest(fromX,fromZ),goal=R.nearest(toX,toZ);
-  if(start===goal)return[{x:toX,z:toZ}];
-  const prev=new Map([[start,-1]]);const queue=[start];
-  while(queue.length){
-    const cur=queue.shift();
-    if(cur===goal)break;
-    for(const nb of R.edges.get(cur)||[]){
-      if(!prev.has(nb)){prev.set(nb,cur);queue.push(nb)}
+  const nav=navGrid(),{cell,bx,bz,nx,nz,blocked}=nav;
+  const toCell=(x,z)=>[clamp(Math.round((x+bx)/cell),0,nx-1),
+                       clamp(Math.round((z+bz)/cell),0,nz-1)];
+  const cellXY=(i,j)=>[-bx+i*cell,-bz+j*cell];
+  const freeCell=(ci,cj)=>{
+    if(!blocked[cj*nx+ci])return[ci,cj];
+    for(let r=1;r<Math.max(nx,nz);r++)
+      for(let dj=-r;dj<=r;dj++)for(let di=-r;di<=r;di++){
+        if(Math.max(Math.abs(di),Math.abs(dj))!==r)continue;
+        const i=ci+di,j=cj+dj;
+        if(i>=0&&j>=0&&i<nx&&j<nz&&!blocked[j*nx+i])return[i,j];
+      }
+    return[ci,cj];
+  };
+  const [si,sj]=freeCell(...toCell(fromX,fromZ));
+  const [gi,gj]=freeCell(...toCell(toX,toZ));
+  const start=sj*nx+si,goal=gj*nx+gi;
+  if(start===goal){
+    return pointBlocked(toX,toZ)?[{x:cellXY(gi,gj)[0],z:cellXY(gi,gj)[1]}]
+                                 :[{x:toX,z:toZ}];
+  }
+  // A* (8-dir, no corner cutting)
+  const gScore=new Float32Array(nx*nz).fill(Infinity);
+  const came=new Int32Array(nx*nz).fill(-1);
+  const closed=new Uint8Array(nx*nz);
+  const heap=[[Math.hypot(gi-si,gj-sj),start]];gScore[start]=0;
+  const push=(f,id)=>{heap.push([f,id]);let i=heap.length-1;
+    while(i>0){const par=(i-1)>>1;if(heap[par][0]<=heap[i][0])break;
+      [heap[par],heap[i]]=[heap[i],heap[par]];i=par}};
+  const pop=()=>{const top=heap[0],last=heap.pop();
+    if(heap.length){heap[0]=last;let i=0;
+      for(;;){let l=2*i+1,r=l+1,m=i;
+        if(l<heap.length&&heap[l][0]<heap[m][0])m=l;
+        if(r<heap.length&&heap[r][0]<heap[m][0])m=r;
+        if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}
+    return top};
+  let found=false;
+  while(heap.length){
+    const[,cur]=pop();
+    if(closed[cur])continue;closed[cur]=1;
+    if(cur===goal){found=true;break}
+    const ci=cur%nx,cj=(cur/nx)|0;
+    for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){
+      if(!di&&!dj)continue;
+      const i=ci+di,j=cj+dj;
+      if(i<0||j<0||i>=nx||j>=nz||blocked[j*nx+i])continue;
+      if(di&&dj&&(blocked[cj*nx+i]||blocked[j*nx+ci]))continue;
+      const id=j*nx+i,cost=gScore[cur]+(di&&dj?1.414:1);
+      if(cost<gScore[id]){
+        gScore[id]=cost;came[id]=cur;
+        push(cost+Math.hypot(gi-i,gj-j),id);
+      }
     }
   }
-  if(!prev.has(goal))return[{x:toX,z:toZ}];
-  const ids=[];let cur=goal;
-  while(cur!==-1){ids.unshift(cur);cur=prev.get(cur)}
-  const pts=ids.map(i=>({x:R.nodes[i].x,z:R.nodes[i].z}));
-  pts.push({x:toX,z:toZ});
-  return pts;
+  if(!found)return[{x:fromX,z:fromZ}]; // unreachable: stay, caller re-picks
+  const cells=[];let cur=goal;
+  while(cur!==-1){cells.unshift(cur);cur=came[cur]}
+  let pts=cells.map(id=>{const[x,z]=cellXY(id%nx,(id/nx)|0);return{x,z}});
+  if(!pointBlocked(toX,toZ))pts.push({x:toX,z:toZ});
+  // smooth: greedy line-of-sight shortcutting from current position
+  const out=[];let ax=fromX,az=fromZ,i=0;
+  while(i<pts.length){
+    let j=pts.length-1;
+    while(j>i&&!walkClear(ax,az,pts[j].x,pts[j].z))j--;
+    out.push(pts[j]);ax=pts[j].x;az=pts[j].z;i=j+1;
+  }
+  return out.length?out:[{x:toX,z:toZ}];
 }
 
 // ---------------- entities ----------------
@@ -143,10 +221,11 @@ function makeEnt(kind,name,outfit,x,z,rng){
     id:kind+'-'+(entSeq++),kind,name,char,marker,outfit,
     pos:char.g.position,heading:rng()*Math.PI*2,speed:0,curSpeed:0,
     score:0,lives:3,alive:true,deadT:0,eliminated:false,
-    whistle:45,path:[],pauseT:rng()*2,lookYaw:0,lookT:rng()*3,
+    whistleCd:0,whistleAiT:14+rng()*26,morphCd:0,morphAiT:16+rng()*30,path:[],pauseT:rng()*2,lookYaw:0,lookT:rng()*3,
     state:'blend',target:null,suspects:new Map(),thinkT:rng()*0.5,
-    slipT:6+rng()*10,slipKind:null,slipDur:0,stealCd:2+rng()*5,
+    slipT:6+rng()*10,slipKind:null,slipDur:0,stealCd:2+rng()*5,badItem:-1,badItemT:0,
     revealT:0,stunT:0,attackCd:0,actT:0,walkPhase:rng()*10,
+    stuckT:0,anchorX:x,anchorZ:z,detourT:0,detourX:x,detourZ:z,pathGoal:null,
     netX:x,netZ:z,netHeading:0,netSpeed:0,remoteId:null,
     baseSpeed:1.5+rng()*0.32,
   };
@@ -157,10 +236,33 @@ function allActors(){return[...G.ents,...G.npcs]}
 function hiddenPlayers(){return G.ents.filter(e=>e.kind!=='npc')}
 
 function steer(ent,dt,tx,tz,speed,turnRate=1.7){
-  const dx=tx-ent.pos.x,dz=tz-ent.pos.z;
+  let gx=tx,gz=tz;
+  if(ent.detourT>0){ent.detourT-=dt;gx=ent.detourX;gz=ent.detourZ}
+  const dx=gx-ent.pos.x,dz=gz-ent.pos.z;
   const d=Math.hypot(dx,dz);
-  if(d<0.45)return true;
-  const want=Math.atan2(dx,dz);
+  if(d<0.4&&ent.detourT<=0){ent.curSpeed=0;return true}
+  let mx=dx/(d||1),mz=dz/(d||1);
+  // obstacle avoidance: feeler ahead, deflect around whatever blocks it
+  if(pointBlocked(ent.pos.x+mx*1.05,ent.pos.z+mz*1.05)){
+    let best=null,bestDot=-2;
+    for(const a of[0.7,-0.7,1.25,-1.25,1.9,-1.9]){
+      const ca=Math.cos(a),sa=Math.sin(a);
+      const rx=mx*ca-mz*sa,rz=mx*sa+mz*ca;
+      if(pointBlocked(ent.pos.x+rx*1.05,ent.pos.z+rz*1.05))continue;
+      const dot=rx*mx+rz*mz;
+      if(dot>bestDot){bestDot=dot;best=[rx,rz]}
+    }
+    if(best){mx=best[0];mz=best[1]}
+  }
+  // separation so crowds don't jam into one blob
+  for(const o of allActors()){
+    if(o===ent||!o.alive)continue;
+    const ox=ent.pos.x-o.pos.x,oz=ent.pos.z-o.pos.z;
+    const od=Math.hypot(ox,oz);
+    if(od>0.01&&od<0.85){mx+=ox/od*(0.85-od)*0.9;mz+=oz/od*(0.85-od)*0.9}
+  }
+  const ml=Math.hypot(mx,mz)||1;mx/=ml;mz/=ml;
+  const want=Math.atan2(mx,mz);
   ent.heading=angLerp(ent.heading,want,dt*turnRate);
   const align=Math.cos(angDiff(ent.heading,want));
   const sp=speed*clamp(align,0.15,1);
@@ -168,20 +270,52 @@ function steer(ent,dt,tx,tz,speed,turnRate=1.7){
   ent.pos.z+=Math.cos(ent.heading)*sp*dt;
   ent.curSpeed=sp;
   collideMove(ent,dt);
-  return d<0.7;
+  // stuck watchdog: trying to move but no progress -> sidestep + skip waypoint
+  if(Math.hypot(ent.pos.x-ent.anchorX,ent.pos.z-ent.anchorZ)>0.55){
+    ent.anchorX=ent.pos.x;ent.anchorZ=ent.pos.z;ent.stuckT=0;
+  }else{
+    ent.stuckT+=dt;
+    if(ent.stuckT>1.7){
+      ent.stuckT=0;ent.anchorX=ent.pos.x;ent.anchorZ=ent.pos.z;
+      const side=Math.random()<0.5?1:-1;
+      for(const a of[side*1.5,-side*1.5,side*2.4,-side*2.4,Math.PI]){
+        const px=ent.pos.x+Math.sin(ent.heading+a)*1.9;
+        const pz=ent.pos.z+Math.cos(ent.heading+a)*1.9;
+        if(!pointBlocked(px,pz)){
+          ent.detourX=px;ent.detourZ=pz;ent.detourT=1.1;break;
+        }
+      }
+      if(ent.path.length>1)ent.path.shift();
+      else if(ent.pathGoal)
+        ent.path=pathTo(ent.pos.x,ent.pos.z,ent.pathGoal.x,ent.pathGoal.z);
+    }
+  }
+  return Math.hypot(tx-ent.pos.x,tz-ent.pos.z)<0.85;
 }
 function followPath(ent,dt,speed,turnRate){
+  if(ent.path.length)ent.pathGoal=ent.path[ent.path.length-1];
+  while(ent.path.length){
+    const p=ent.path[0];
+    if(Math.hypot(p.x-ent.pos.x,p.z-ent.pos.z)<0.85)ent.path.shift();
+    else break;
+  }
   if(!ent.path.length){ent.curSpeed=0;return true}
   const p=ent.path[0];
-  if(steer(ent,dt,p.x,p.z,speed,turnRate))ent.path.shift();
+  if(steer(ent,dt,p.x,p.z,speed,turnRate)&&ent.path.length>1)ent.path.shift();
   return ent.path.length===0;
 }
 function wanderTarget(ent,rng){
   const R=G.map.routes;
-  const node=R.nodes[(rng()*R.nodes.length)|0];
-  ent.path=pathTo(ent.pos.x,ent.pos.z,node.x+(rng()-0.5)*2,node.z+(rng()-0.5)*2);
+  for(let tries=0;tries<8;tries++){
+    const node=R.nodes[(rng()*R.nodes.length)|0];
+    const x=node.x+(rng()-0.5)*2.4,z=node.z+(rng()-0.5)*2.4;
+    if(pointBlocked(x,z))continue;
+    if(tries<5&&Math.hypot(x-ent.pos.x,z-ent.pos.z)<7)continue;
+    ent.path=pathTo(ent.pos.x,ent.pos.z,x,z);
+    if(ent.path.length)return;
+  }
+  ent.path=[];
 }
-
 // ---------------- steal items ----------------
 function itemMesh(kind){
   const g=new THREE.Group();
@@ -366,7 +500,7 @@ function startRound(opts={}){
   }
   spawnItems(rng);
   G.time=0;G.nextElim=60;G.elimCount=0;G.over=false;G.paused=false;
-  G.suspicion=0;G.countdownT=3.2;G.respawnT=0;
+  G.suspicion=0;G.countdownT=3.2;G.respawnT=0;G.elimEnded=false;
   G.camYaw=G.player.heading+Math.PI;
   G.mode='playing';
   $('menu').style.display='none';
@@ -485,7 +619,8 @@ function applyKill(attacker,target,weapon){
       $('elim-title').textContent=target.lives>0?'تم إقصاؤك!':'خرجتي من اللعبة!';
       $('elim-sub').textContent=target.lives>0?`قتلك ${attacker.name} — رجوع بعد…`:`قتلك ${attacker.name}`;
       $('elim-overlay').classList.add('on');
-      G.respawnT=3.2;
+      $('respawn-count').textContent=target.lives>0?'3':'✕';
+      G.respawnT=3.2;G.elimEnded=false;
     }else if(attacker===G.player)SFX.coin();
     if(target.lives<=0){
       target.eliminated=true;
@@ -495,20 +630,74 @@ function applyKill(attacker,target,weapon){
   }
   updateHud(true);
 }
-function respawn(ent){
-  const rng=G.rng;
-  const s=G.map.spawns[(rng()*G.map.spawns.length)|0];
-  ent.pos.x=s[0];ent.pos.z=s[1];
-  ent.alive=true;ent.deadT=0;ent.whistle=45;ent.path=[];
-  ent.char.body.rotation.x=0;ent.char.body.position.y=0;
-  ent.outfit=randomOutfit(rng,G.map.theme);
-  // swap outfit visuals: rebuild character
+function swapCharacter(ent){
+  // rebuild mesh with ent.outfit; ent.pos aliases char.g.position, so it
+  // MUST be rebound to the new mesh or movement/camera update a removed
+  // object while the visible character stays frozen (the respawn bug).
   const old=ent.char;
   const fresh=makeCharacter(ent.outfit);
   fresh.g.position.copy(ent.pos);fresh.g.rotation.y=ent.heading;
   fresh.g.add(ent.marker);
   G.mapGroup.remove(old.g);G.mapGroup.add(fresh.g);
   ent.char=fresh;
+  ent.pos=fresh.g.position;
+}
+const MORPH_RANGE=3.2,MORPH_COOLDOWN=5;
+function nearestActor(ent,maxD=MORPH_RANGE){
+  let best=null,bd=maxD;
+  for(const o of allActors()){
+    if(o===ent||!o.alive)continue;
+    const d=dist2d(ent,o);
+    if(d<bd){bd=d;best=o}
+  }
+  return best;
+}
+function morphInto(ent,target,fromNet=false){
+  if(!ent.alive||!target||ent.morphCd>0)return false;
+  // exact duplicate look: same outfit object values, no tint/marker change;
+  // the copied character keeps existing, so now at least two look identical
+  ent.outfit=JSON.parse(JSON.stringify(target.outfit));
+  swapCharacter(ent);
+  ent.morphCd=MORPH_COOLDOWN;
+  burst(ent.pos.x,1.1,ent.pos.z,0xd8cfc0,10); // subtle puff, own character only
+  if(ent===G.player){
+    SFX.act();
+    // morphing out of sight breaks identification; seen up close stays fair
+    let seen=false;
+    for(const ai of G.ents){
+      if(ai.kind!=='ai'||!ai.alive)continue;
+      const d=dist2d(ai,ent);
+      const watching=d<13&&losClear(ai.pos.x,ai.pos.z,ent.pos.x,ent.pos.z)&&
+        Math.cos(angDiff(ai.heading,Math.atan2(ent.pos.x-ai.pos.x,ent.pos.z-ai.pos.z)))>0.1;
+      if(watching)seen=true;
+      else if(ai.suspects.has(ent.id))
+        ai.suspects.set(ent.id,Math.min(ai.suspects.get(ent.id),0.15));
+    }
+    if(!seen)G.suspicion=Math.max(0,G.suspicion-0.5);
+    toast(seen?'نسختي الشكل — ولكن شي واحد شافك!':'نسختي الشكل — دابا كتشبه ليه بالضبط',2200);
+  }
+  if(G.online&&!fromNet&&(ent===G.player||(G.isHost&&ent.kind==='ai')))
+    NET.send({t:'morph',id:ent.kind==='ai'?ent.id:null,outfit:ent.outfit});
+  updateHud(true);
+  return true;
+}
+function playerMorph(){
+  if(G.mode!=='playing'||G.paused||G.countdownT>0)return false;
+  const p=G.player;if(!p.alive)return false;
+  if(p.morphCd>0){toast(`تسنى ${Math.ceil(p.morphCd)} ثواني باش تنسخ مرة أخرى`,1400);return false}
+  const t=nearestActor(p);
+  if(!t){toast('قرّب من شي شخصية باش تنسخ شكلها',1600);return false}
+  return morphInto(p,t);
+}
+function respawn(ent){
+  const rng=G.rng;
+  const s=G.map.spawns[(rng()*G.map.spawns.length)|0];
+  ent.pos.x=s[0];ent.pos.z=s[1];
+  ent.alive=true;ent.deadT=0;ent.whistleCd=0;ent.path=[];
+  ent.char.body.rotation.x=0;ent.char.body.position.y=0;
+  ent.outfit=randomOutfit(rng,G.map.theme);
+  swapCharacter(ent);
+  ent.stunT=0;ent.revealT=0;ent.curSpeed=0;ent.marker.visible=false;ent.morphCd=0;
   if(ent===G.player){
     $('grey').style.opacity=0;
     $('elim-overlay').classList.remove('on');
@@ -519,7 +708,6 @@ function respawn(ent){
 function stealItem(ent,item,fromNet=false){
   if(!item.active||!ent.alive)return false;
   item.active=false;item.mesh.visible=false;item.respawnT=14;
-  ent.whistle=45;
   addScore(ent,item.value,'سرقة ناجحة');
   burst(item.x,item.y+0.5,item.z,0x51ff7a,18);
   if(ent===G.player)SFX.steal();
@@ -547,17 +735,29 @@ function nearestItem(ent,maxD=2.3){
   }
   return best;
 }
+const WHISTLE_COOLDOWN=10;
 function whistleBlow(ent,fromNet=false){
-  ent.whistle=45;
-  reveal(ent,4.5);
+  if(!ent.alive||ent.whistleCd>0)return false;
+  ent.whistleCd=WHISTLE_COOLDOWN;
+  // direction tell for the human player hearing a rival; a player's own
+  // whistle only raises suspicion by earshot (below), never a free hunt
+  if(ent!==G.player)reveal(ent,1.4);
   const pan=ent===G.player?0:clamp((ent.pos.x-G.player.pos.x)/16,-1,1);
   const vol=ent===G.player?1:clamp(1-dist2d(ent,G.player)/46,0.12,1);
   SFX.whistle(pan,vol);
-  feed(`🎵 صفارة! <b>${ent.name}</b> تفضح`);
-  if(ent===G.player)toast('صفّرتي! كلشي عرف بلاصتك — اهرب وندمج!',3000);
-  for(const ai of G.ents)if(ai.kind==='ai'&&ai!==ent&&ai.alive)
-    ai.suspects.set(ent.id,(ai.suspects.get(ent.id)||0)+1.3);
+  feed(`🎵 <b>${ent.name}</b> صفّر!`);
+  if(ent===G.player)toast('صفّرتي! اللي قريب سمعك — الصفارة الجاية بعد 10 ثواني',2600);
+  for(const ai of G.ents)if(ai.kind==='ai'&&ai!==ent&&ai.alive&&dist2d(ai,ent)<26)
+    ai.suspects.set(ent.id,(ai.suspects.get(ent.id)||0)+0.3);
   if(G.online&&!fromNet)NET.send({t:'whistle',id:ent.id});
+  updateHud(true);
+  return true;
+}
+function playerWhistle(){
+  if(G.mode!=='playing'||G.paused||G.countdownT>0)return false;
+  const p=G.player;if(!p.alive)return false;
+  if(p.whistleCd>0){toast(`تسنى ${Math.ceil(p.whistleCd)} ثواني باش تصفّر مرة أخرى`,1500);return false}
+  return whistleBlow(p);
 }
 function eliminateLowest(){
   const alive=hiddenPlayers().filter(e=>e.alive||e.lives>0).filter(e=>!e.eliminated);
@@ -636,7 +836,7 @@ function updateNpc(ent,dt){
   }else{
     ent.lookYaw*=0.92;
     if(followPath(ent,dt,ent.baseSpeed,1.55)){
-      ent.pauseT=G.rng()<0.62?1.2+G.rng()*3.4:0.15;
+      ent.pauseT=G.rng()<0.62?0.9+G.rng()*2.4:0.15;
       if(ent.pauseT<0.3)wanderTarget(ent,G.rng);
     }
   }
@@ -678,8 +878,21 @@ function updateAi(ai,dt){
     return;
   }
   ai.attackCd-=dt;ai.stunT-=dt;
-  ai.whistle-=dt;
-  if(ai.whistle<=0)whistleBlow(ai);
+  if(ai.whistleCd>0)ai.whistleCd-=dt;
+  if(ai.morphCd>0)ai.morphCd-=dt;
+  ai.morphAiT-=dt;
+  if(ai.morphAiT<=0){
+    ai.morphAiT=20+rng()*30;
+    if(ai.morphCd<=0&&rng()<0.5){
+      const t=nearestActor(ai);
+      if(t&&t.kind==='npc')morphInto(ai,t);
+    }
+  }
+  ai.whistleAiT-=dt;
+  if(ai.whistleAiT<=0){
+    ai.whistleAiT=18+rng()*28;
+    if(ai.whistleCd<=0&&rng()<0.55)whistleBlow(ai);
+  }
   aiObserve(ai,dt);
   ai.thinkT-=dt;
   // pick hunt target if sure enough
@@ -706,9 +919,13 @@ function updateAi(ai,dt){
       }
     }else{
       const speed=d>7?3.35:2.5;
-      if(d>9&&ai.thinkT<=0){ai.path=pathTo(ai.pos.x,ai.pos.z,hunt.pos.x,hunt.pos.z);ai.thinkT=1.1}
-      if(ai.path.length&&d>5)followPath(ai,dt,speed,2.6);
-      else steer(ai,dt,hunt.pos.x,hunt.pos.z,speed,2.8);
+      if(d>2.1&&!walkClear(ai.pos.x,ai.pos.z,hunt.pos.x,hunt.pos.z)){
+        if(ai.thinkT<=0||!ai.path.length){
+          ai.path=pathTo(ai.pos.x,ai.pos.z,hunt.pos.x,hunt.pos.z);ai.thinkT=1.1;
+        }
+        followPath(ai,dt,speed,2.6);
+        if(!ai.path.length&&d>2.4){ai.suspects.delete(hunt.id);ai.state='blend';wanderTarget(ai,rng)}
+      }else steer(ai,dt,hunt.pos.x,hunt.pos.z,speed,2.8);
       // shoot a revealed far target sometimes (hard)
       if(settings.diff==='hard'&&hunt.revealT>0&&d>6&&d<17&&ai.attackCd<=0&&rng()<0.5){
         ai.heading=Math.atan2(hunt.pos.x-ai.pos.x,hunt.pos.z-ai.pos.z);
@@ -741,10 +958,12 @@ function updateAi(ai,dt){
     }else{
       // steal when cooldown ready and item not too exposed
       ai.stealCd-=dt;
-      const wantSteal=ai.whistle<26||ai.stealCd<=0;
+      const wantSteal=ai.stealCd<=0;
       let item=null,bd=1e9;
+      if(ai.badItemT>0)ai.badItemT-=dt;
       if(wantSteal){
         for(const it of G.items){if(!it.active)continue;
+          if(it.idx===ai.badItem&&ai.badItemT>0)continue;
           const d=Math.hypot(it.x-ai.pos.x,it.z-ai.pos.z);
           if(d<bd){bd=d;item=it}}
       }
@@ -763,6 +982,13 @@ function updateAi(ai,dt){
         }else{
           if(ai.thinkT<=0){ai.path=pathTo(ai.pos.x,ai.pos.z,item.x,item.z);ai.thinkT=1.4}
           followPath(ai,dt,ai.baseSpeed*1.12,1.7);
+          if(!ai.path.length&&bd>=1.9){
+            // item sits too deep inside a stall/desk to reach: give up on
+            // it instead of standing in place forever, go blend elsewhere
+            ai.badItem=item.idx;ai.badItemT=25;
+            ai.stealCd=3+rng()*5;ai.curSpeed=0;
+            wanderTarget(ai,rng);
+          }
         }
       }else if(ai.pauseT>0){
         ai.pauseT-=dt;ai.curSpeed=0;
@@ -855,7 +1081,8 @@ function setupControls(){
   bindBtn('btn-shoot',()=>playerAttack('shoot'));
   bindBtn('btn-steal',()=>playerSteal());
   bindBtn('btn-sprint',()=>input.sprint=true,()=>input.sprint=false);
-  bindBtn('btn-act',()=>playerAct());
+  bindBtn('btn-morph',()=>playerMorph());
+  bindBtn('btn-whistle',()=>playerWhistle());
   $('btn-pause').addEventListener('click',()=>{
     if(G.mode!=='playing')return;
     G.paused=true;$('pause-overlay').classList.add('on');SFX.ui();
@@ -872,7 +1099,8 @@ function setupControls(){
     if(e.code==='KeyF')playerSteal();
     if(e.code==='KeyQ')playerAttack('stab');
     if(e.code==='KeyE'||e.code==='Space'){e.preventDefault();playerAttack('shoot')}
-    if(e.code==='KeyR')playerAct();
+    if(e.code==='KeyR')playerMorph();
+    if(e.code==='KeyV')playerWhistle();
     if(e.code==='Escape'){G.paused=!G.paused;$('pause-overlay').classList.toggle('on',G.paused)}
   });
   addEventListener('keyup',e=>input.keys[e.code]=false);
@@ -900,17 +1128,6 @@ function playerSteal(){
   const item=nearestItem(p,2.45);
   if(item){p.char.actNormal();stealItem(p,item)}
   else toast('قرّب من شي حاجة مضوية بالأخضر باش تسرقها',1700);
-}
-function playerAct(){
-  if(G.mode!=='playing'||G.paused)return;
-  const p=G.player;if(!p.alive)return;
-  p.char.actNormal();SFX.act();
-  G.suspicion=Math.max(0,G.suspicion-0.35);
-  for(const ai of G.ents)if(ai.kind==='ai'){
-    const v=ai.suspects.get(p.id);
-    if(v)ai.suspects.set(p.id,Math.max(0,v-0.3));
-  }
-  toast('كتصرّف عادي… 😌',1500);
 }
 function toggleFullscreen(){
   try{
@@ -942,8 +1159,22 @@ function updatePlayer(dt){
     p.char.animate(dt,0,{dead:true});
     if(G.respawnT>0){
       G.respawnT-=dt;
-      $('respawn-count').textContent=Math.max(0,Math.ceil(G.respawnT));
-      if(G.respawnT<=0&&p.lives>0&&!p.eliminated)respawn(p);
+      if(p.lives>0&&!p.eliminated)
+        $('respawn-count').textContent=Math.max(0,Math.ceil(G.respawnT));
+      if(G.respawnT<=0){
+        if(p.lives>0&&!p.eliminated)respawn(p);
+        else if(!G.elimEnded){
+          // final death: never leave the player stuck on the ELIMINATED
+          // overlay — solo goes to standings, online spectates (host keeps
+          // simulating AI for the room) with the overlay cleared.
+          G.elimEnded=true;
+          if(G.online){
+            $('grey').style.opacity=0;
+            $('elim-overlay').classList.remove('on');
+            toast('خرجتي من الجولة — كتفرّج حتى تسالي',3400);
+          }else if(!G.over)endRound(true);
+        }
+      }
     }
     return;
   }
@@ -969,8 +1200,10 @@ function updatePlayer(dt){
     if(!(gp.buttons[7]&&gp.buttons[7].pressed))gp._b7=false;
     if(gp.buttons[0]&&gp.buttons[0].pressed&&!gp._b0){gp._b0=true;playerSteal()}
     if(!(gp.buttons[0]&&gp.buttons[0].pressed))gp._b0=false;
-    if(gp.buttons[3]&&gp.buttons[3].pressed&&!gp._b3){gp._b3=true;playerAct()}
+    if(gp.buttons[3]&&gp.buttons[3].pressed&&!gp._b3){gp._b3=true;playerMorph()}
     if(!(gp.buttons[3]&&gp.buttons[3].pressed))gp._b3=false;
+    if(gp.buttons[4]&&gp.buttons[4].pressed&&!gp._b4){gp._b4=true;playerWhistle()}
+    if(!(gp.buttons[4]&&gp.buttons[4].pressed))gp._b4=false;
   }
   const sprint=input.sprint||k.ShiftLeft||k.ShiftRight;
   const mag=clamp(Math.hypot(ix,iy),0,1);
@@ -1007,9 +1240,9 @@ function updatePlayer(dt){
   G.suspicion=clamp(G.suspicion+susp-dt*0.32,0,1.4);
   p.char.g.rotation.y=p.heading;
   p.char.animate(dt,p.curSpeed,{});
-  // whistle
-  p.whistle-=dt;
-  if(p.whistle<=0)whistleBlow(p);
+  // manual whistle cooldown only — never auto-whistles (Amine's ruling)
+  if(p.whistleCd>0)p.whistleCd-=dt;
+  if(p.morphCd>0)p.morphCd-=dt;
 }
 function updateCamera(dt){
   const p=G.player;if(!p)return;
@@ -1048,11 +1281,23 @@ function updateHud(force){
   setText('lives-val',String(Math.max(0,p.lives)));
   const alive=hiddenPlayers().filter(e=>!e.eliminated).length;
   setText('hud-alive','👥 '+alive);
-  const w=Math.max(0,p.whistle);
-  setText('whistle-num',String(Math.ceil(w)));
+  const w=Math.max(0,p.whistleCd);
+  setText('whistle-label-text',w>0?'الصفارة بعد':'الصفارة جاهزة — صفّر فوقما بغيتي');
+  setText('whistle-num',w>0?String(Math.ceil(w)):'');
   const fill=$('whistle-fill');
-  fill.style.width=(w/45*100)+'%';
-  fill.classList.toggle('low',w<11);
+  fill.style.width=((1-w/WHISTLE_COOLDOWN)*100)+'%';
+  fill.classList.toggle('low',w>0);
+  const wb=$('btn-whistle');
+  wb.classList.toggle('cool',w>0);
+  wb.classList.toggle('ready',w<=0&&p.alive);
+  wb.style.setProperty('--cd',String(w/WHISTLE_COOLDOWN));
+  setText('whistle-cd',w>0?String(Math.ceil(w)):'');
+  const mb=$('btn-morph'),mc=Math.max(0,p.morphCd);
+  const morphTarget=p.alive?nearestActor(p):null;
+  mb.classList.toggle('cool',mc>0||!morphTarget);
+  mb.classList.toggle('ready',mc<=0&&!!morphTarget);
+  mb.style.setProperty('--cd',String(mc/MORPH_COOLDOWN));
+  setText('morph-cd',mc>0?String(Math.ceil(mc)):'');
   $('suspicion').style.opacity=G.suspicion>0.45?1:0;
   // steal button readiness
   $('btn-steal').classList.toggle('ready',!!nearestItem(p,2.45)&&p.alive);
@@ -1350,7 +1595,7 @@ const NET={
       const stealer=m.ai?G.ents.find(e=>e.id===m.ai):sender;
       if(item&&item.active&&stealer){
         item.active=false;item.mesh.visible=false;item.respawnT=14;
-        stealer.score=m.score;stealer.whistle=45;
+        stealer.score=m.score;
         burst(item.x,item.y+0.5,item.z,0x51ff7a,14);
       }
     }else if(m.t==='kill'&&sender){
@@ -1372,6 +1617,9 @@ const NET={
       const killer=G.ents.find(e=>e.remoteId===m.by||e.id===m.by);
       if(target&&target.alive&&killer)applyKill(killer,target,'stab');
       if(killer)killer.score=m.score;
+    }else if(m.t==='morph'&&sender){
+      const who=m.id?G.ents.find(e=>e.id===m.id):sender;
+      if(who&&m.outfit){who.outfit=m.outfit;swapCharacter(who);who.morphCd=MORPH_COOLDOWN}
     }else if(m.t==='whistle'&&sender){
       const w=G.ents.find(e=>e.id===m.id)||sender;
       whistleBlow(w,true);
@@ -1670,16 +1918,31 @@ window.__AN={
     G.countdownT=0;$('countdown').style.display='none';},
   state:()=>({mode:G.mode,map:G.mapId,time:G.time,over:G.over,
     player:G.player?{x:G.player.pos.x,z:G.player.pos.z,heading:G.player.heading,
+      meshX:G.player.char.g.position.x,meshZ:G.player.char.g.position.z,
+      camX:camera.position.x,camZ:camera.position.z,
       score:G.player.score,lives:G.player.lives,alive:G.player.alive,
-      whistle:G.player.whistle,speed:G.player.curSpeed}:null,
+      whistleCd:G.player.whistleCd,morphCd:G.player.morphCd,outfit:G.player.outfit,speed:G.player.curSpeed}:null,
     ents:G.ents.map(e=>({id:e.id,kind:e.kind,name:e.name,score:e.score,
-      lives:e.lives,alive:e.alive,elim:e.eliminated,x:e.pos.x,z:e.pos.z})),
-    npcs:G.npcs.length,itemsActive:G.items.filter(i=>i.active).length,
+      lives:e.lives,alive:e.alive,elim:e.eliminated,x:e.pos.x,z:e.pos.z,
+      meshX:e.char.g.position.x,meshZ:e.char.g.position.z,state:e.state,pathLen:e.path.length,pauseT:+e.pauseT.toFixed(1),stealCd:+e.stealCd.toFixed(1),speed:+e.curSpeed.toFixed(2),stuckT:+e.stuckT.toFixed(1)})),
+    npcs:G.npcs.length,npcPos:G.npcs.map(e=>({x:e.pos.x,z:e.pos.z,alive:e.alive,speed:e.curSpeed,outfit:e.outfit})),
+    itemsActive:G.items.filter(i=>i.active).length,
     camYaw:G.camYaw}),
+  step:(seconds)=>{const dt=0.05;let t=0;
+    while(t<seconds&&G.mode==='playing'&&!G.paused){t+=dt;
+      if(G.countdownT>0)G.countdownT-=dt;
+      updatePlayer(dt);
+      for(const e of G.ents){if(e===G.player)continue;
+        if(e.kind==='ai'){if(G.online&&!G.isHost)e.char.animate(dt,e.alive?e.curSpeed:0,{dead:!e.alive});else updateAi(e,dt)}
+        else if(e.kind==='remote')updateRemote(e,dt)}
+      for(const n of G.npcs)updateNpc(n,dt);
+      updateCamera(dt)}},
   teleport:(x,z)=>{G.player.pos.x=x;G.player.pos.z=z},
   setCamYaw:y=>{G.camYaw=y},
   giveScore:(n)=>{G.player.score=n},
-  setWhistle:(s)=>{G.player.whistle=s},
+  whistle:()=>playerWhistle(),
+  morph:()=>playerMorph(),
+  whistleAudio:()=>({...whistleStats}),
   forceElim:()=>eliminateLowest(),
   stealNearest:()=>{const it=nearestItem(G.player,99);
     if(it){G.player.pos.x=it.x;G.player.pos.z=it.z+1.2;return stealItem(G.player,it)}return false},
@@ -1688,6 +1951,8 @@ window.__AN={
     G.player.pos.x=n.pos.x;G.player.pos.z=n.pos.z-1.4;
     G.player.heading=Math.atan2(n.pos.x-G.player.pos.x,n.pos.z-G.player.pos.z);
     G.player.attackCd=0;return !!attack(G.player,'stab')},
+  killPlayer:(w)=>{const a=G.ents.find(e=>e.kind==='ai'&&e.alive);
+    if(!a||!G.player.alive)return false;applyKill(a,G.player,w||'stab');return true},
   killAi:()=>{const a=G.ents.find(e=>e.kind==='ai'&&e.alive);
     G.player.pos.x=a.pos.x;G.player.pos.z=a.pos.z-1.4;
     G.player.heading=Math.atan2(a.pos.x-G.player.pos.x,a.pos.z-G.player.pos.z);
