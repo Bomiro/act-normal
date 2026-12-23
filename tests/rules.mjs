@@ -80,7 +80,7 @@ for(let n=1;n<=3;n++){
 // --- killer anonymity: no red mark / minimap / killfeed betrayal ---
 const feedText=()=>p.evaluate(()=>document.getElementById('killfeed').textContent);
 const arrowShown=()=>p.evaluate(()=>
-  document.getElementById('reveal-arrow').style.display==='block');
+  !!document.getElementById('reveal-arrow')); // element must NOT exist
 await p.evaluate(()=>{window.__AN.start('western');window.__AN.moveNpcsAway(-42,-27);
   window.__AN.teleport(0,0);window.__AN.setCamYaw(Math.PI);window.__AN.setHeading(0);
   window.__AN.placeEnt('ai-0',0,12,Math.PI);           // victim, 12m ahead
@@ -122,15 +122,15 @@ st=await state();
 ok('wrong NPC kill -100 with no visual mark',st.player.score===100&&
   st.player.marked===false&&!(await feedText()).includes('أمين'),
   'score='+st.player.score);
-// rival whistle: direction cue only, no mark, no name in feed
+// rival whistle: spatial sound only, NO direction mark/arrow/feed (2026-12-23)
 await p.evaluate(()=>{window.__AN.teleport(0,0);
   window.__AN.placeEnt('ai-2',8,8,0)});
 const whistlerName=(await state()).ents.find(e=>e.id==='ai-2').name;
 await p.evaluate(()=>window.__AN.whistleEnt('ai-2'));
 await step(0.2);
 st=await state();
-ok('whistle = direction cue only, no mark/name',
-  st.hearT>0&&(await arrowShown())&&
+ok('whistle = sound only, no arrow/mark/name',
+  st.hearT===0&&!(await arrowShown())&&
   st.ents.every(e=>e.marked===false)&&
   !(await feedText()).includes(whistlerName),
   'hearT='+st.hearT+' feed='+(await feedText()));
