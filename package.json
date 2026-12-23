@@ -4,14 +4,14 @@
     "three": "^0.170.0"
   },
   "devDependencies": {
-    "esbuild": "^0.24.0",
     "aedes": "^2.1.0",
+    "esbuild": "^0.24.0",
     "websocket-stream": "^5.5.2"
   },
   "name": "act-normal",
   "private": true,
   "scripts": {
-    "build": "esbuild src/main.js --bundle --minify --format=iife --outfile=dist/game.js && cp index.html dist/index.html"
+    "build": "esbuild src/main.js --bundle --minify --format=iife --outfile=dist/game.js && cp index.html dist/index.html && mkdir -p dist/assets && cp assets/*.jpg dist/assets/ 2>/dev/null; true"
   },
   "type": "module",
   "version": "1.0.0"
