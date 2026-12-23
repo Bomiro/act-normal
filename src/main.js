@@ -3,10 +3,10 @@ import mqtt from 'mqtt';
 import {clamp,lerp,mulberry,angLerp,angDiff,mat,texMat,TEX} from './lib.js';
 import {makeCharacter,randomOutfit} from './chars.js';
 import {buildMap,MAP_META} from './maps.js';
-import {initAudio,setVolume,SFX,startAmbience,stopAmbience,chirp,whistleStats} from './audio.js';
+import {initAudio,setVolume,setListener,SFX,startAmbience,stopAmbience,chirp,whistleStats,audioStats,spatialProbe} from './audio.js';
 
 const $=id=>document.getElementById(id);
-const settings=Object.assign({name:'',map:'western',diff:'normal',quality:'auto',volume:80,btnSize:100,btnOp:90,fps:false,aiFill:true},
+const settings=Object.assign({name:'',map:'western',diff:'normal',quality:'auto',volume:80,btnSize:100,btnOp:90,fps:false,aiFill:true,layout:{},look:0},
   JSON.parse(localStorage.getItem('an_settings')||'{}'));
 function saveSettings(){localStorage.setItem('an_settings',JSON.stringify(settings))}
 
@@ -26,7 +26,7 @@ function resize(){
   renderer.setSize(w,h);
   camera.aspect=w/h;camera.updateProjectionMatrix();
 }
-addEventListener('resize',resize);
+addEventListener('resize',()=>{resize();applyBtnSettings()});
 let dynDpr=1.5;
 function applyQuality(){
   const q=settings.quality,dev=devicePixelRatio||1;
@@ -58,7 +58,7 @@ const G={
   camYaw:0,camPitch:0.34,paused:false,over:false,
   online:false,isHost:false,seed:1,rng:Math.random,
   suspicion:0,lastDir:null,sharpTurn:0,stepT:0,chirpT:5,
-  countdownT:0,respawnT:0,hear:null,
+  countdownT:0,respawnT:0,
 };
 let toastT=null;
 function toast(msg,ms=2600){
@@ -387,11 +387,11 @@ function itemMesh(kind){
   g.traverse(o=>{if(o.isMesh)o.castShadow=true});
   // green outline ring + glow pillar
   const ring=new THREE.Mesh(new THREE.RingGeometry(0.42,0.56,28),
-    new THREE.MeshBasicMaterial({color:0x51ff7a,transparent:true,opacity:0.95,side:THREE.DoubleSide,depthWrite:false}));
+    new THREE.MeshBasicMaterial({color:0x51ff7a,transparent:true,opacity:0.8,side:THREE.DoubleSide,depthWrite:false}));
   ring.rotation.x=-Math.PI/2;ring.position.y=-0.32;g.add(ring);
-  const pillar=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.46,2.6,14,1,true),
-    new THREE.MeshBasicMaterial({color:0x51ff7a,transparent:true,opacity:0.13,side:THREE.DoubleSide,depthWrite:false}));
-  pillar.position.y=1.0;g.add(pillar);
+  const pillar=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.44,1.7,14,1,true),
+    new THREE.MeshBasicMaterial({color:0x51ff7a,transparent:true,opacity:0.07,side:THREE.DoubleSide,depthWrite:false}));
+  pillar.position.y=0.65;g.add(pillar);
   g.userData.ring=ring;g.userData.pillar=pillar;
   return g;
 }
@@ -449,6 +449,7 @@ function startRound(opts={}){
   const seed=opts.seed||((Math.random()*1e9)|0);
   G.seed=seed;G.rng=mulberry(seed);
   const rng=G.rng;
+  G.freezeCam=false;G.paused=false;
   G.online=!!opts.online;G.isHost=opts.online?!!opts.isHost:true;
   setupMap(opts.mapId||settings.map);
   entSeq=0;
@@ -491,7 +492,7 @@ function startRound(opts={}){
   }
   spawnItems(rng);
   G.time=0;G.over=false;G.paused=false;
-  G.suspicion=0;G.countdownT=3.2;G.respawnT=0;G.hear=null;
+  G.suspicion=0;G.countdownT=3.2;G.respawnT=0;
   G.camYaw=G.player.heading+Math.PI;
   G.mode='playing';
   $('menu').style.display='none';
@@ -530,18 +531,15 @@ function burst(x,y,z,color=0x51ff7a,n=16){
   const pts=new THREE.Points(geo,new THREE.PointsMaterial({color,size:0.11,transparent:true,opacity:1}));
   scene.add(pts);bursts.push({pts,vel,t:0.7});
 }
-// NO revealing mark on a killer/shooter/whistler (Amine's ruling
-// 2026-12-22): no red marker, no minimap dot, no through-wall indicator.
-// A sound only gives a brief DIRECTION cue, never exact identity/position.
-function hearDirection(ent,dur=1.6){
-  if(ent===G.player)return;
-  G.hear={x:ent.pos.x,z:ent.pos.z,t:dur};
-}
-function addScore(ent,delta,why){
+// NO revealing mark on a killer/shooter/whistler (Amine's rulings
+// 2026-12-22/23): no red marker, no minimap dot, no direction arrow.
+// Direction is identified BY LISTENING to spatial audio only.
+const sndPos=ent=>({x:ent.pos.x,y:1.45,z:ent.pos.z});
+function addScore(ent,delta,why,opts={}){
   ent.score+=delta;
   if(ent===G.player){
     toast((delta>0?'+':'')+delta+' — '+why,2000);
-    if(delta>0)SFX.coin();
+    if(delta>0&&!opts.silent)SFX.coin();
     updateHud(true);
   }
 }
@@ -565,13 +563,11 @@ function nearestTarget(attacker,weapon){
 function attack(attacker,weapon,fromNet=false){
   if(!attacker.alive||attacker.attackCd>0||G.over)return null;
   attacker.attackCd=weapon==='stab'?0.85:1.15;
-  if(weapon==='stab'){attacker.char.stab();SFX.stab()}
+  if(weapon==='stab'){attacker.char.stab();
+    if(attacker===G.player)SFX.stabOwn();else SFX.stabAt(sndPos(attacker))}
   else{
     attacker.char.shootPose();
-    const pan=attacker===G.player?0:clamp((attacker.pos.x-G.player.pos.x)/18,-1,1);
-    const vol=attacker===G.player?1:clamp(1-dist2d(attacker,G.player)/42,0.15,1);
-    SFX.shoot(pan,vol);
-    hearDirection(attacker);
+    if(attacker===G.player)SFX.shootOwn();else SFX.shootAt(sndPos(attacker));
     // AI reaction is fair: only an AI that clearly SAW the shooter (close,
     // line of sight, facing him) knows who it was. Everyone else just hears
     // a shot and investigates the general area — the killer stays hidden.
@@ -717,9 +713,11 @@ function stealItem(ent,item,fromNet=false){
   // animation, no effect/marker/sound for others, no AI suspicion from the
   // steal itself. The character stays in normal walk/idle posture, the
   // item simply disappears, feedback is only on the thief's own HUD.
-  item.active=false;item.mesh.visible=false;item.respawnT=14;
-  addScore(ent,item.value,'سرقة ناجحة');
-  if(ent===G.player)SFX.steal(); // own ears only
+  item.active=false;item.fadeT=0.7;item.respawnT=14;
+  addScore(ent,item.value,'سرقة ناجحة',{silent:true});
+  // STEALING IS SILENT (2026-12-23): no world sound at all, nobody hears
+  // the loot being taken. Only a soft private tick in the thief's ears.
+  if(ent===G.player)SFX.stealPrivate();
   if(G.online&&!fromNet&&(ent===G.player||(G.isHost&&ent.kind==='ai')))
     NET.send({t:'steal',item:item.idx,score:ent.score,ai:ent.kind==='ai'?ent.id:null});
   updateHud(true);
@@ -738,12 +736,9 @@ const WHISTLE_COOLDOWN=10;
 function whistleBlow(ent,fromNet=false){
   if(!ent.alive||ent.whistleCd>0)return false;
   ent.whistleCd=WHISTLE_COOLDOWN;
-  // voluntary tell: sound + brief direction cue only, never a red mark
-  hearDirection(ent);
-  const pan=ent===G.player?0:clamp((ent.pos.x-G.player.pos.x)/16,-1,1);
-  const vol=ent===G.player?1:clamp(1-dist2d(ent,G.player)/46,0.12,1);
-  SFX.whistle(pan,vol);
-  feed(`🎵 شي واحد صفّر!`);
+  // voluntary tell: spatial sound ONLY — no arrow/mark/feed. Others
+  // identify the direction by listening (correct HRTF panning).
+  if(ent===G.player)SFX.whistleOwn();else SFX.whistleAt(sndPos(ent));
   if(ent===G.player)toast('صفّرتي! اللي قريب سمعك — الصفارة الجاية بعد 10 ثواني',2600);
   for(const ai of G.ents)if(ai.kind==='ai'&&ai!==ent&&ai.alive&&dist2d(ai,ent)<26)
     ai.suspects.set(ent.id,(ai.suspects.get(ent.id)||0)+0.3);
@@ -1016,7 +1011,7 @@ const input={x:0,y:0,sprint:false,keys:{}};
 const joy={active:false,id:null,cx:0,cy:0};
 function setupControls(){
   const joyEl=$('joy'),knob=$('joy-knob');
-  const joyStart=e=>{
+  const joyStart=e=>{if(editing)return;
     const r=joyEl.getBoundingClientRect();
     joy.cx=r.left+r.width/2;joy.cy=r.top+r.height/2;
     joy.active=true;joy.id=e.pointerId;
@@ -1060,7 +1055,7 @@ function setupControls(){
 
   const bindBtn=(id,down,up)=>{
     const el=$(id);
-    el.addEventListener('pointerdown',e=>{e.preventDefault();el.classList.add('held');down()});
+    el.addEventListener('pointerdown',e=>{e.preventDefault();if(editing)return;el.classList.add('held');down()});
     const end=e=>{el.classList.remove('held');if(up)up()};
     el.addEventListener('pointerup',end);
     el.addEventListener('pointercancel',end);
@@ -1202,7 +1197,7 @@ function updatePlayer(dt){
     collideMove(p,dt);
     // footsteps
     G.stepT-=dt*speed;
-    if(G.stepT<=0){G.stepT=1.55;SFX.step(sprint)}
+    if(G.stepT<=0){G.stepT=1.55;SFX.stepOwn(sprint)}
   }else{
     p.curSpeed=lerp(p.curSpeed,0,dt*10);
     G.lastDir=null;
@@ -1219,8 +1214,23 @@ function updatePlayer(dt){
   if(p.whistleCd>0)p.whistleCd-=dt;
   if(p.morphCd>0)p.morphCd-=dt;
 }
+function updateFootsteps(dt){
+  // nearby characters' footsteps are spatial, so movement can be heard
+  // and located — NPCs and hidden players sound the same (fair).
+  const p=G.player;if(!p||!p.alive)return;
+  let played=0;
+  const actors=[...G.ents,...G.npcs];
+  for(const e of actors){
+    if(e===p||!e.alive||e.curSpeed<0.4)continue;
+    const d=dist2d(e,p);
+    if(d>15)continue;
+    e.stepAcc=(e.stepAcc||0)+e.curSpeed*dt;
+    if(e.stepAcc>1.55){e.stepAcc=0;
+      if(played<4){SFX.stepAt({x:e.pos.x,y:0.1,z:e.pos.z},e.curSpeed>2.6);played++}}
+  }
+}
 function updateCamera(dt){
-  const p=G.player;if(!p)return;
+  const p=G.player;if(!p||G.freezeCam)return;
   const dist=6.3;
   const cx=p.pos.x+Math.sin(G.camYaw)*Math.cos(G.camPitch)*dist;
   const cz=p.pos.z+Math.cos(G.camYaw)*Math.cos(G.camPitch)*dist;
@@ -1241,6 +1251,10 @@ function updateCamera(dt){
   camera.position.y=lerp(camera.position.y,Math.max(ty,0.7),k);
   camera.position.z=lerp(camera.position.z,tz,k);
   camera.lookAt(p.pos.x,1.55,p.pos.z);
+  // audio listener: at the player's head, facing where the camera faces,
+  // so left/right/front/back match what is on screen
+  const fx=-Math.sin(G.camYaw),fz=-Math.cos(G.camYaw);
+  setListener(p.pos.x,1.62,p.pos.z,fx,-Math.sin(G.camPitch)*0.55,fz);
 }
 
 // ---------------- HUD ----------------
@@ -1279,15 +1293,8 @@ function updateHud(force){
   $('btn-steal').classList.toggle('ready',!!nearestItem(p,2.45)&&p.alive);
   $('btn-stab').classList.toggle('cool',p.attackCd>0);
   $('btn-shoot').classList.toggle('cool',p.attackCd>0);
-  // direction arrow for a heard whistle/shot only — no exact position,
-  // no marker on the character, nothing through walls beyond direction
-  const arrow=$('reveal-arrow');
-  if(G.hear&&G.hear.t>0){
-    arrow.style.display='block';
-    const ang=Math.atan2(G.hear.x-p.pos.x,G.hear.z-p.pos.z);
-    const rel=ang-(G.camYaw+Math.PI);
-    arrow.style.transform=`translateX(-50%) rotate(${(-rel*180/Math.PI).toFixed(0)}deg)`;
-  }else arrow.style.display='none';
+  // no direction arrow/mark for whistle or shots (2026-12-23):
+  // direction is heard through spatial audio only.
   drawMinimap();
 }
 function drawMinimap(){
@@ -1559,17 +1566,15 @@ const NET={
       const item=G.items[m.item];
       const stealer=m.ai?G.ents.find(e=>e.id===m.ai):sender;
       if(item&&item.active&&stealer){
-        item.active=false;item.mesh.visible=false;item.respawnT=14;
-        stealer.score=m.score; // item just disappears, nothing betrays thief
+        item.active=false;item.fadeT=0.7;item.respawnT=14;
+        stealer.score=m.score; // silent: NO sound on other clients, item fades
       }
     }else if(m.t==='kill'&&sender){
       const target=allActors().find(e=>e.id===m.target);
       const attacker=(m.attacker&&G.ents.find(e=>e.id===m.attacker))||sender;
       if(!target)return;
-      if(m.weapon==='shoot'){attacker.char.shootPose();hearDirection(attacker);
-        SFX.shoot(clamp((attacker.pos.x-G.player.pos.x)/18,-1,1),
-          clamp(1-dist2d(attacker,G.player)/42,0.15,1));
-      }else attacker.char.stab();
+      if(m.weapon==='shoot'){attacker.char.shootPose();SFX.shootAt(sndPos(attacker));
+      }else{attacker.char.stab();SFX.stabAt(sndPos(attacker))}
       if(target===G.player||target.kind==='npc'||(target.kind==='ai'&&G.isHost)){
         applyKill(attacker,target,m.weapon);
         if(target===G.player||target.kind==='ai')
@@ -1660,7 +1665,7 @@ function renderMapCards(){
   for(const m of MAP_META){
     const btn=document.createElement('button');
     btn.className='mapcard'+(settings.map===m.id?' sel':'');
-    btn.innerHTML=`<div class="thumb">${MAP_SVG[m.id]}</div>
+    btn.innerHTML=`<div class="thumb"><img src="assets/map-${m.id}.jpg" alt="${m.name}" loading="lazy"></div>
       <div class="meta"><b>${m.name}</b> <span style="color:#9c8461;font-size:12px">${m.en}</span><p>${m.desc}</p></div>`;
     btn.addEventListener('click',()=>{
       settings.map=m.id;saveSettings();renderMapCards();SFX.ui();
@@ -1669,16 +1674,152 @@ function renderMapCards(){
     box.appendChild(btn);
   }
 }
+// ---------------- button layout editor (Amine 2026-12-23 «t3dil azrar») ----
+// Per-button position (viewport fractions, so portrait/landscape both work),
+// size and opacity on top of the global size/opacity settings. Saved in
+// localStorage (settings.layout), resettable, drag never triggers actions.
+const EDITABLE=[
+  {id:'joy',label:'عصا التحكم'},{id:'btn-stab',label:'زر الطعن'},
+  {id:'btn-shoot',label:'زر المسدس'},{id:'btn-steal',label:'زر السرقة'},
+  {id:'btn-sprint',label:'زر الجري'},{id:'btn-whistle',label:'زر الصفارة'},
+  {id:'btn-morph',label:'زر نسخ الشكل'},
+];
+let editing=false,editReturn='menu',editSnapshot=null,editSelected='btn-stab';
+function layoutEntry(id,create=false){
+  if(!settings.layout)settings.layout={};
+  if(!settings.layout[id]&&create){
+    const r=$(id).getBoundingClientRect();
+    settings.layout[id]={x:(r.left+r.width/2)/innerWidth,
+      y:(r.top+r.height/2)/innerHeight,s:1,o:1};
+  }
+  return settings.layout[id];
+}
 function applyBtnSettings(){
-  const scale=settings.btnSize/100;
-  document.querySelectorAll('.abtn,#joy').forEach(el=>{
-    el.style.transform=`scale(${scale})`;
-    el.style.opacity=settings.btnOp/100;
-  });
+  const scale=settings.btnSize/100,op=settings.btnOp/100;
+  for(const{id}of EDITABLE){
+    const el=$(id);if(!el)continue;
+    const e=settings.layout&&settings.layout[id];
+    if(e){
+      el.style.left=(e.x*innerWidth)+'px';
+      el.style.top=(e.y*innerHeight)+'px';
+      el.style.right='auto';el.style.bottom='auto';
+      el.style.transform=`translate(-50%,-50%) scale(${scale*(e.s||1)})`;
+      el.style.opacity=op*(e.o??1);
+    }else{
+      el.style.left='';el.style.top='';el.style.right='';el.style.bottom='';
+      el.style.transform=`scale(${scale})`;
+      el.style.opacity=op;
+    }
+  }
   $('hud-fps').style.display=settings.fps?'block':'none';
+}
+function selectEditBtn(id){
+  editSelected=id;
+  for(const e of EDITABLE)$(e.id).classList.toggle('sel',e.id===id);
+  const meta=EDITABLE.find(e=>e.id===id);
+  $('ed-selected').textContent=meta?meta.label:id;
+  const en=layoutEntry(id);
+  $('ed-size').value=Math.round((en?en.s||1:1)*100);
+  $('ed-op').value=Math.round((en?en.o??1:1)*100);
+}
+function enterEditor(from){
+  editReturn=from;
+  editSnapshot=JSON.parse(JSON.stringify(settings.layout||{}));
+  editing=true;
+  document.body.classList.add('editing');
+  $('menu').style.display='none';
+  $('pause-overlay').classList.remove('on');
+  $('hud').classList.add('on');
+  $('editor-bar').classList.add('on');
+  applyBtnSettings();
+  selectEditBtn('btn-stab');
+  SFX.ui();
+}
+function exitEditor(save){
+  if(!save)settings.layout=editSnapshot||{};
+  else saveSettings();
+  editing=false;
+  document.body.classList.remove('editing');
+  $('editor-bar').classList.remove('on');
+  for(const e of EDITABLE)$(e.id).classList.remove('sel');
+  applyBtnSettings();
+  if(editReturn==='pause')$('pause-overlay').classList.add('on');
+  else{$('hud').classList.remove('on');$('menu').style.display='block'}
+  SFX.ui();
+}
+function setupEditor(){
+  for(const{id}of EDITABLE){
+    const el=$(id);
+    let drag=null;
+    el.addEventListener('pointerdown',e=>{
+      if(!editing)return;
+      e.preventDefault();e.stopPropagation();
+      selectEditBtn(id);
+      const en=layoutEntry(id,true);
+      drag={pid:e.pointerId,dx:e.clientX-en.x*innerWidth,dy:e.clientY-en.y*innerHeight};
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove',e=>{
+      if(!editing||!drag||e.pointerId!==drag.pid)return;
+      const en=layoutEntry(id,true);
+      const r=el.getBoundingClientRect();
+      const mx=Math.min(0.2,(r.width/2+6)/innerWidth),
+            my=Math.min(0.2,(r.height/2+6)/innerHeight);
+      en.x=clamp((e.clientX-drag.dx)/innerWidth,mx,1-mx);
+      en.y=clamp((e.clientY-drag.dy)/innerHeight,my,1-my);
+      applyBtnSettings();
+    });
+    const end=e=>{if(drag&&e.pointerId===drag.pid)drag=null};
+    el.addEventListener('pointerup',end);
+    el.addEventListener('pointercancel',end);
+  }
+  $('ed-size').addEventListener('input',()=>{
+    const en=layoutEntry(editSelected,true);
+    en.s=$('ed-size').value/100;applyBtnSettings();
+  });
+  $('ed-op').addEventListener('input',()=>{
+    const en=layoutEntry(editSelected,true);
+    en.o=$('ed-op').value/100;applyBtnSettings();
+  });
+  $('ed-done').addEventListener('click',()=>exitEditor(true));
+  $('ed-cancel').addEventListener('click',()=>exitEditor(false));
+  $('ed-reset').addEventListener('click',()=>{
+    settings.layout={};applyBtnSettings();selectEditBtn(editSelected);SFX.ui();
+  });
+  $('btn-edit-layout').addEventListener('click',()=>enterEditor('menu'));
+  $('btn-edit-layout2').addEventListener('click',()=>enterEditor('pause'));
+}
+const LOOKS=[
+  {shirt:'#3b6ea5',hat:'#9a5f2b',brim:'#7a4a21'},
+  {shirt:'#b03a2e',hat:'#4a2f18',brim:'#2e1c0e'},
+  {shirt:'#2e7d5b',hat:'#c9a06a',brim:'#a9743f'},
+  {shirt:'#7d4a9e',hat:'#2e1c0e',brim:'#4a2f18'},
+  {shirt:'#d9a441',hat:'#7a4a21',brim:'#5d3a1e'},
+  {shirt:'#37474f',hat:'#a9743f',brim:'#7a4a21'},
+];
+function applyLook(){
+  const l=LOOKS[(settings.look||0)%LOOKS.length];
+  $('look-shirt').setAttribute('fill',l.shirt);
+  $('look-hat').setAttribute('fill',l.hat);
+  $('look-brim').setAttribute('fill',l.brim);
 }
 function setupMenu(){
   renderMapCards();
+  applyLook();
+  $('btn-look').addEventListener('click',()=>{
+    settings.look=((settings.look||0)+1)%LOOKS.length;saveSettings();applyLook();SFX.ui();
+  });
+  const setMode=online=>{
+    $('tab-solo').classList.toggle('sel',!online);
+    $('tab-online').classList.toggle('sel',online);
+    $('pane-solo').style.display=online?'none':'block';
+    $('pane-online').style.display=online?'block':'none';
+    $('btn-solo').textContent=online?'صاوب غرفة والعب مع صحابك':'العب دابا';
+    SFX.ui();
+  };
+  $('tab-solo').addEventListener('click',()=>setMode(false));
+  $('tab-online').addEventListener('click',()=>setMode(true));
+  setupEditor();
   const nameEl=$('player-name');
   nameEl.value=settings.name||'';
   nameEl.addEventListener('input',()=>{
@@ -1697,6 +1838,7 @@ function setupMenu(){
   });
   $('btn-solo').addEventListener('click',()=>{
     initAudio();SFX.ui();
+    if($('tab-online').classList.contains('sel')){NET.createRoom();return}
     startRound({mapId:settings.map,aiCount:5,online:false});
     toggleFullscreen();
   });
@@ -1777,8 +1919,8 @@ function loop(now){
       }
       else if(e.kind==='remote')updateRemote(e,dt);
     }
-    if(G.hear){G.hear.t-=dt;if(G.hear.t<=0)G.hear=null}
     for(const n of G.npcs)updateNpc(n,dt);
+    updateFootsteps(dt);
     // items pulse / respawn
     const t=now/1000;
     for(const it of G.items){
@@ -1787,9 +1929,17 @@ function loop(now){
         it.mesh.rotation.y+=dt*0.9;
         const ring=it.mesh.userData.ring;
         if(ring){const s=1+Math.sin(t*3.4+it.idx)*0.14;ring.scale.set(s,s,1)}
+      }else if(it.fadeT>0){
+        // stolen item shrinks/fades away quietly — no flash, no sound,
+        // so the exact moment of the steal is hard to spot from afar
+        it.fadeT-=dt;
+        const s=Math.max(0.01,it.fadeT/0.7);
+        it.mesh.scale.set(s,s,s);
+        it.mesh.position.y=it.y+0.34*s;
+        if(it.fadeT<=0)it.mesh.visible=false;
       }else{
         it.respawnT-=dt;
-        if(it.respawnT<=0){it.active=true;it.mesh.visible=true}
+        if(it.respawnT<=0){it.active=true;it.mesh.visible=true;it.mesh.scale.set(1,1,1)}
       }
     }
     G.chirpT-=dt;
@@ -1859,7 +2009,7 @@ window.__AN={
       camX:camera.position.x,camZ:camera.position.z,
       score:G.player.score,kills:G.player.kills,deaths:G.player.deaths,alive:G.player.alive,
       whistleCd:G.player.whistleCd,morphCd:G.player.morphCd,outfit:G.player.outfit,speed:G.player.curSpeed,marked:false,armR:+G.player.char.armR.rotation.x.toFixed(3)}:null,
-    hearT:G.hear?+G.hear.t.toFixed(2):0,
+    hearT:0,
     standings:standings(),
     ents:G.ents.map(e=>({id:e.id,kind:e.kind,name:e.name,score:e.score,
       kills:e.kills,deaths:e.deaths,alive:e.alive,left:e.left,x:e.pos.x,z:e.pos.z,
@@ -1876,7 +2026,7 @@ window.__AN={
         if(e.kind==='ai'){if(G.online&&!G.isHost)e.char.animate(dt,e.alive?e.curSpeed:0,{dead:!e.alive});else updateAi(e,dt)}
         else if(e.kind==='remote')updateRemote(e,dt)}
       for(const n of G.npcs)updateNpc(n,dt);
-      updateCamera(dt)}},
+      updateFootsteps(dt);updateCamera(dt)}},
   teleport:(x,z)=>{G.player.pos.x=x;G.player.pos.z=z},
   setHeading:h=>{G.player.heading=h},
   placeEnt:(id,x,z,heading)=>{const e=G.ents.find(e=>e.id===id);if(!e)return false;
@@ -1894,6 +2044,8 @@ window.__AN={
   whistle:()=>playerWhistle(),
   morph:()=>playerMorph(),
   whistleAudio:()=>({...whistleStats}),
+  audioStats:()=>JSON.parse(JSON.stringify(audioStats)),
+  spatialProbe:()=>spatialProbe(),
   setTime:t=>{G.time=t},
   setStats:(arr)=>{hiddenPlayers().forEach((e,i)=>{const a=arr[i];if(!a)return;
     e.score=a.score??e.score;e.kills=a.kills??e.kills;e.deaths=a.deaths??e.deaths})},
@@ -1925,4 +2077,22 @@ window.__AN={
     if(NET.room)NET.publish(`an1/presence/${NET.room.id}/${NET.myId}`,
       {roomId:NET.room.id,...NET.playerInfo()},true);NET.renderLobby()},
   startRoom:()=>NET.startAsHost(),
+  openEditor:()=>enterEditor('menu'),
+  editorState:()=>({editing,selected:editSelected,
+    layout:JSON.parse(JSON.stringify(settings.layout||{}))}),
+  lineup:()=>{ // screenshot helper: row of characters facing camera
+    G.paused=true;G.freezeCam=true;
+    document.getElementById('hud').classList.remove('on');
+    const spots={western:[0,-2.5],office:[0,1.5],souk:[0,6.2]};
+    const[cx,cz]=spots[G.mapId]||[0,0];
+    const actors=[...G.ents.filter(e=>e!==G.player),...G.npcs.slice(0,6)];
+    actors.forEach((e,i)=>{e.pos.x=cx+(i-(actors.length-1)/2)*1.02;e.pos.z=cz;
+      e.heading=0;e.char.g.rotation.y=0;e.curSpeed=0;e.alive=true;
+      e.char.body.rotation.x=0;
+      for(let k=0;k<8;k++)e.char.animate(0.05,i%3===0?1.6:0,{})});
+    for(const n of G.npcs.slice(6)){n.pos.x=cx+30;n.pos.z=cz+18}
+    G.player.pos.x=cx;G.player.pos.z=cz+8.6;G.player.char.g.visible=false;
+    camera.position.set(cx,1.72,cz+7.2);camera.lookAt(cx,1.0,cz);
+    return actors.length;
+  },
 };
