@@ -70,7 +70,9 @@ ok('steal adds score',stSteal.score>=40,'score='+stSteal.score);
 ok('steal leaves manual whistle ready',stSteal.whistleCd<=0,'whistleCd='+stSteal.whistleCd.toFixed(1));
 
 // wrong kill penalty
-await p.evaluate(()=>{window.__AN.giveScore(200)});
+await p.evaluate(()=>{window.__AN.giveScore(200);window.__AN.step(1.5)});
+if(!(await p.evaluate(()=>window.__AN.state().player.alive)))
+  await p.evaluate(()=>window.__AN.step(4));
 const npcKill=await p.evaluate(()=>window.__AN.killNpc());
 await p.waitForTimeout(400);
 const stNpc=await p.evaluate(()=>window.__AN.state().player);
@@ -78,7 +80,7 @@ ok('stab NPC hits',npcKill===true);
 ok('wrong kill -100',stNpc.score===100,'score='+stNpc.score);
 
 // kill hidden AI +100
-await p.waitForTimeout(1200); // stun/attack cd
+await p.evaluate(()=>window.__AN.step(1.5)); // attack cd (game time, not wall)
 const aiKill=await p.evaluate(()=>window.__AN.killAi());
 await p.waitForTimeout(400);
 const stAi=await p.evaluate(()=>window.__AN.state());
@@ -119,7 +121,7 @@ ok('lowest scorer still scores after 120s',lowAfter>lowBefore,lowBefore+' -> '+l
 await p.evaluate(()=>window.__AN.start('office'));
 await p.waitForTimeout(1000);
 const aiBefore=await p.evaluate(()=>window.__AN.state().ents.filter(e=>e.kind==='ai').map(e=>[e.x,e.z]));
-await p.waitForTimeout(20000);
+await p.evaluate(()=>window.__AN.step(14)); // game time (headless FPS varies)
 const aiAfter=await p.evaluate(()=>window.__AN.state());
 const moved=aiAfter.ents.filter(e=>e.kind==='ai')
   .filter((e,i)=>Math.hypot(e.x-aiBefore[i][0],e.z-aiBefore[i][1])>1.1).length;
