@@ -57,6 +57,78 @@ input,select{font-family:inherit}
 .setrow input[type=range]{flex:1;accent-color:#e8a54b}
 .setrow select{flex:1;background:rgba(0,0,0,.4);color:#fff;border:1px solid rgba(255,217,160,.35);border-radius:10px;padding:9px;font-size:15px}
 .foot{text-align:center;color:#9c8461;font-size:12.5px;margin-top:18px;line-height:1.7}
+
+/* ---------- main lobby (redesigned 2026-12-23) ---------- */
+#menu{background:linear-gradient(180deg,rgba(26,15,6,.16) 0%,rgba(26,15,6,.5) 36%,rgba(18,10,4,.93) 80%)}
+.hero{padding:2px 0 0}
+.hero .kicker{letter-spacing:4px;font-size:12px;font-weight:800;color:#7ee787;text-shadow:0 2px 8px #000}
+.hero h1{font-size:clamp(46px,11vw,78px);line-height:1.05;margin:0;color:#ffe3ae;
+ text-shadow:0 3px 0 #7a4a21,0 6px 0 rgba(74,44,20,.55),0 14px 34px rgba(0,0,0,.75)}
+.hero .sub{font-size:clamp(15px,3.8vw,19px);color:#ffe9c9;text-shadow:0 2px 10px #000;font-weight:700}
+.rulechips{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+.rulechips span{background:rgba(16,10,5,.66);border:1px solid rgba(255,217,160,.4);color:#ffe9c9;
+ border-radius:999px;padding:5px 13px;font-size:13px;font-weight:800}
+.rulechips span b{color:#7ee787}
+.lobbygrid{display:grid;grid-template-columns:1fr;gap:0}
+@media (min-width:900px){.lobbygrid{grid-template-columns:400px 1fr;gap:14px;align-items:start}
+ .wrap{max-width:1180px}}
+.card{background:rgba(24,14,6,.78);border:1px solid rgba(255,217,160,.26);
+ box-shadow:0 14px 34px rgba(0,0,0,.45)}
+.idcard{display:flex;gap:14px;align-items:center}
+.idface{flex:none;width:92px;height:104px;border-radius:16px;overflow:hidden;
+ background:linear-gradient(180deg,#f2a65a,#b0704a);border:2px solid rgba(255,217,160,.55)}
+.idface svg{width:100%;height:100%;display:block}
+.idmain{flex:1;min-width:0}
+.idmain label{font-size:13px;color:#cbb691;font-weight:800}
+.lookbtn{margin-top:8px;background:rgba(255,217,160,.14);border:1.5px solid rgba(255,217,160,.5);
+ color:#ffe9c9;border-radius:11px;padding:9px 16px;font-size:14.5px;font-weight:800}
+.modetabs{display:flex;gap:8px;margin-top:14px}
+.modetabs button{flex:1;border-radius:14px;padding:13px 8px;font-size:16.5px;font-weight:900;
+ border:1.5px solid rgba(255,217,160,.35);background:rgba(0,0,0,.4);color:#e6d3b3}
+.modetabs button.sel{background:linear-gradient(180deg,#ffd9a0,#e8a54b);color:#1c1206;border-color:#ffd9a0}
+.maps{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+.mapcard .thumb{height:118px}
+.mapcard .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.mapcard.sel{transform:translateY(-2px)}
+.playbar{position:sticky;bottom:10px;z-index:5;margin-top:14px}
+.playbar .bigplay{margin-top:0;font-size:23px;padding:15px}
+.wrap{padding-bottom:96px}
+.howgrid{display:grid;grid-template-columns:1fr;gap:9px}
+@media (min-width:640px){.howgrid{grid-template-columns:1fr 1fr}}
+.howitem{background:rgba(0,0,0,.3);border:1px solid rgba(255,217,160,.16);border-radius:13px;
+ padding:11px 13px;font-size:14.5px;line-height:1.75}
+.howitem b{color:#ffd9a0}
+.setbtn{width:100%;border-radius:13px;padding:14px;font-size:16.5px;font-weight:900;
+ border:1.5px solid rgba(126,231,135,.6);background:rgba(46,160,67,.16);color:#c9f7cf}
+/* ---------- button layout editor ---------- */
+#editor-bar{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+ z-index:36;display:none;width:min(680px,96vw);background:rgba(20,12,5,.92);
+ border:1.5px solid #7ee787;border-radius:16px;padding:10px 12px;direction:rtl;
+ box-shadow:0 16px 40px rgba(0,0,0,.6)}
+#editor-bar.on{display:block}
+#editor-bar .etitle{font-weight:900;color:#7ee787;font-size:16px;text-align:center}
+#editor-bar .esub{font-size:12.5px;color:#cbb691;text-align:center;margin:2px 0 8px}
+#editor-bar .erow{display:flex;gap:8px;align-items:center;margin:7px 0;font-size:14px}
+#editor-bar .erow label{flex:0 0 92px;color:#ffe9c9;font-weight:800}
+#editor-bar .erow input[type=range]{flex:1;accent-color:#7ee787}
+#editor-bar .ebtns{display:flex;gap:8px;margin-top:9px}
+#editor-bar .ebtns button{flex:1;border-radius:11px;padding:11px 6px;font-size:15px;font-weight:900;border:none}
+#ed-done{background:linear-gradient(180deg,#7ee787,#2ea043);color:#0c1a0e}
+#ed-cancel{background:rgba(255,255,255,.1);color:#f5ead9}
+#ed-reset{background:rgba(255,156,138,.16);color:#ff9c8a;border:1.5px solid rgba(255,156,138,.5)!important}
+body.editing .abtn,body.editing #joy{outline:2.5px dashed rgba(126,231,135,.75);outline-offset:3px}
+body.editing .abtn.sel,body.editing #joy.sel{outline:3.5px solid #7ee787;box-shadow:0 0 22px rgba(126,231,135,.65)}
+body.editing #hud{pointer-events:auto}
+@media (max-height:500px){
+ .hero h1{font-size:40px}.hero .kicker{display:none}
+ .hero .sub{font-size:14px}.rulechips{margin-top:6px}
+ .rulechips span{padding:3px 10px;font-size:12px}
+ #editor-bar{width:min(560px,72vw);padding:7px 10px}
+ #editor-bar .esub{display:none}
+ #editor-bar .erow{margin:4px 0}
+ #editor-bar .ebtns button{padding:8px 6px}
+ .playbar .bigplay{padding:12px;font-size:20px}
+}
 /* ---------- online lobby ---------- */
 #lobby{position:fixed;inset:0;z-index:25;display:none;align-items:center;justify-content:center;background:rgba(10,6,3,.72);padding:16px}
 #lobby.on{display:flex}
@@ -93,7 +165,6 @@ input,select{font-family:inherit}
 #whistle-fill{height:100%;width:100%;background:linear-gradient(90deg,#2ea043,#7ee787);border-radius:99px;transition:width .2s linear}
 #whistle-fill.low{background:linear-gradient(90deg,#e8a54b,#ffd9a0)}
 #suspicion{position:absolute;bottom:calc(58px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:13px;color:#ffd9a0;background:rgba(90,40,10,.55);border:1px solid rgba(255,180,90,.5);border-radius:999px;padding:4px 13px;opacity:0;transition:opacity .2s;direction:rtl;font-weight:700}
-#reveal-arrow{position:absolute;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);color:#7ee787;font-size:26px;text-shadow:0 2px 8px #000;display:none}
 #minimap{position:absolute;top:calc(96px + env(safe-area-inset-top));left:12px;width:104px;height:104px;border-radius:14px;border:1px solid rgba(255,217,160,.3);background:rgba(16,10,5,.5)}
 #crosshair{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 0 6px #000;display:none}
 #vignette{position:fixed;inset:0;z-index:9;pointer-events:none;box-shadow:inset 0 0 120px rgba(0,0,0,.55);display:none}
@@ -153,73 +224,107 @@ input,select{font-family:inherit}
 
 <div id="loading"><div class="spin"></div><div>كنجهّز المدينة…</div></div>
 
-<!-- MENU -->
+<!-- MENU / MAIN LOBBY -->
 <div id="menu" style="display:none">
  <div class="wrap">
   <div class="hero">
-   <svg class="hat" viewBox="0 0 100 100"><circle cx="50" cy="40" r="19" fill="#e8b06a"/><ellipse cx="50" cy="31" rx="44" ry="10" fill="#7a4a21"/><path d="M28 31 Q30 8 50 8 Q70 8 72 31Z" fill="#9a5f2b"/><rect x="28" y="24" width="44" height="7" fill="#4a2c14"/><path d="M18 100 Q50 60 82 100Z" fill="#3b6ea5"/></svg>
+   <div class="kicker">ACT NORMAL</div>
    <h1>تصرّف عادي</h1>
-   <div class="sub">تخبّى وسط الناس، <b>سرق</b>، وما تخلي حتى واحد يعرف بلي نتا لاعب 🤫</div>
-  </div>
-
-  <div class="card">
-   <h2>سميتك</h2>
-   <div class="row"><input id="player-name" maxlength="16" placeholder="مثال: أمين" autocomplete="off"></div>
-  </div>
-
-  <div class="card">
-   <h2>اختار الخريطة</h2>
-   <div class="maps" id="map-cards"></div>
-  </div>
-
-  <div class="card">
-   <h2>الصعوبة (ضد الذكاء)</h2>
-   <div class="chips" id="diff-chips">
-    <button class="chip" data-diff="easy">سهل</button>
-    <button class="chip sel" data-diff="normal">عادي</button>
-    <button class="chip" data-diff="hard">صعب</button>
+   <div class="sub">تخبّى وسط الناس، <b>سرق</b>، وما تخلي حتى واحد يعرف بلي نتا لاعب</div>
+   <div class="rulechips">
+    <span>السرقة <b>صامتة</b></span><span>القاتل <b>بلا علامة</b></span>
+    <span>بلا إقصاء بالنقاط</span><span>الاتجاه <b>بالسمع</b></span>
    </div>
-   <button class="bigplay" id="btn-solo">▶ العب بوحدك ضد 5 مخبّيين</button>
   </div>
 
-  <div class="card">
-   <h2>أونلاين — غرف عمومية بلا كود</h2>
-   <div class="row">
-    <button class="onlinebtn" id="btn-create-room">＋ صاوب غرفة</button>
-    <button class="onlinebtn" id="btn-refresh-rooms">↻ حدّث الغرف</button>
+  <div class="lobbygrid">
+   <div>
+    <div class="card">
+     <h2>شخصيتك</h2>
+     <div class="idcard">
+      <div class="idface"><svg viewBox="0 0 100 112">
+       <rect width="100" height="112" fill="#f2a65a"/><circle cx="82" cy="18" r="11" fill="#ffe3ae"/>
+       <path d="M0 84 L30 62 L58 84 L100 66 L100 112 L0 112Z" fill="#b0704a"/>
+       <path id="look-shirt" d="M22 112 Q26 80 50 78 Q74 80 78 112Z" fill="#3b6ea5"/>
+       <path d="M42 80 L50 94 L58 80 L54 78 L50 86 L46 78Z" fill="#e8b06a"/>
+       <circle cx="50" cy="56" r="17" fill="#e8b06a"/>
+       <circle cx="44" cy="54" r="2.2" fill="#1c1410"/><circle cx="56" cy="54" r="2.2" fill="#1c1410"/>
+       <path d="M44 65 Q50 69 56 65" stroke="#8a5a33" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+       <ellipse id="look-brim" cx="50" cy="44" rx="34" ry="7.5" fill="#7a4a21"/>
+       <path id="look-hat" d="M33 44 Q35 22 50 22 Q65 22 67 44Z" fill="#9a5f2b"/>
+       <rect x="33" y="38" width="34" height="6" fill="#4a2c14"/>
+      </svg></div>
+      <div class="idmain">
+       <label>سميتك في اللعبة</label>
+       <input id="player-name" maxlength="16" placeholder="مثال: أمين" autocomplete="off" style="width:100%;margin-top:5px">
+       <button class="lookbtn" id="btn-look">بدّل الشكل</button>
+      </div>
+     </div>
+     <div class="modetabs">
+      <button id="tab-solo" class="sel">بوحدك ضد الذكاء</button>
+      <button id="tab-online">أونلاين مع صحابك</button>
+     </div>
+     <div id="pane-solo">
+      <div class="setrow" style="margin-top:13px"><label>الصعوبة</label>
+       <div class="chips" id="diff-chips">
+        <button class="chip" data-diff="easy">سهل</button>
+        <button class="chip sel" data-diff="normal">عادي</button>
+        <button class="chip" data-diff="hard">صعب</button>
+       </div></div>
+      <div class="sub2" style="color:#cbb691;font-size:14px">نتا ضد 5 لاعبين مخبّيين وسط الحشد. أعلى نقاط ملي يسالي الوقت هو الرابح.</div>
+     </div>
+     <div id="pane-online" style="display:none">
+      <div class="row" style="margin-top:13px">
+       <button class="onlinebtn" id="btn-create-room">＋ صاوب غرفة</button>
+       <button class="onlinebtn" id="btn-refresh-rooms">↻ حدّث الغرف</button>
+      </div>
+      <div id="net-status">كنتصل بسيرفر الغرف…</div>
+      <div id="rooms"><div class="empty">مازال ما كاينة حتى غرفة — صاوب وحدة وغادي تبان لجميع اللاعبين</div></div>
+      <div class="sub2" style="color:#cbb691;font-size:13.5px;margin-top:8px">غرف عمومية بلا كود دعوة — صاوب غرفة وغادي تطلع عند الجميع.</div>
+     </div>
+    </div>
+
+    <div class="card">
+     <h2>الإعدادات</h2>
+     <div class="setrow"><label>الجودة</label>
+      <select id="set-quality">
+       <option value="auto">تلقائي (موصى بها)</option>
+       <option value="perf">أداء</option>
+       <option value="balanced">متوازن</option>
+       <option value="beauty">جمال</option>
+       <option value="ultra">قصوى — تقدر تسخّن التيليفون</option>
+      </select></div>
+     <div class="setrow"><label>الصوت</label><input type="range" id="set-volume" min="0" max="100" value="80"></div>
+     <div class="setrow"><label>حجم الأزرار</label><input type="range" id="set-btnsize" min="70" max="140" value="100"></div>
+     <div class="setrow"><label>شفافية الأزرار</label><input type="range" id="set-btnop" min="30" max="100" value="90"></div>
+     <div class="setrow"><label>عداد FPS</label><input type="checkbox" id="set-fps" style="width:22px;height:22px;accent-color:#e8a54b"></div>
+     <div class="setrow"><label>ذكاء يعمّر الغرفة</label><input type="checkbox" id="set-aifill" checked style="width:22px;height:22px;accent-color:#e8a54b"></div>
+     <button class="setbtn" id="btn-edit-layout">تعديل الأزرار — جرّهم لبلاصتهم</button>
+    </div>
    </div>
-   <div id="net-status">كنتصل بسيرفر الغرف…</div>
-   <div id="rooms"><div class="empty">مازال ما كاينة حتى غرفة — صاوب وحدة وغادي تبان لجميع اللاعبين</div></div>
+
+   <div>
+    <div class="card">
+     <h2>اختار الخريطة</h2>
+     <div class="maps" id="map-cards"></div>
+    </div>
+
+    <div class="card how">
+     <h2>كيفاش تلعب؟</h2>
+     <div class="howgrid">
+      <div class="howitem"><b>تخبّى:</b> نتا و5 لاعبين مخبّيين وسط حشد NPCs وكلشي كيشبه لبعضو. غير تصرفك يقدر يفضحك — امشي بشوية، وقف، دور غير بشوية.</div>
+      <div class="howitem"><b>سرق بصمت:</b> الحوايج المضوية بالأخضر كتربح بيهم النقاط. السرقة بلا رفع يدين وبلا صوت — حتى واحد ما غادي يسمعك ولا يلاحظك.</div>
+      <div class="howitem"><b>صفّر بيدك:</b> الصفارة ديالك نتا، فوقما بغيتي، ومن بعد تسنى 10 ثواني. اللي قريب غادي يسمع جهتك بالصوت — بلا حتى علامة في الشاشة.</div>
+      <div class="howitem"><b>اصيد:</b> اللي كيجري ولا كيدور بسرعة هذاك لاعب. اطعنو ساكت ولا ضربو بالمسدس من بعيد — ما كاينة حتى علامة حمراء على القاتل. الصحيحة +100 والغلط −100.</div>
+      <div class="howitem"><b>انسخ الشكل:</b> قرّب من شي شخصية واضغط زر النسخ (R) باش تولي بحالها بالضبط ويوليو متشابهين بزاف. كل 5 ثواني.</div>
+      <div class="howitem"><b>بلا إقصاء:</b> ما كاينش خروج بالنقاط — كلشي كيلعب حتى يسالي الوقت (5 دقائق)، إلا متّي كترجع بهوية جديدة، وأعلى نقاط يربح.</div>
+     </div>
+    </div>
+    <div class="foot">التحكم: عصا التحكم على اليسار • الأزرار على اليمين • جرّ الشاشة باش تدور الكاميرا • الأزرار تقدر تعدّل بلاصتهم من الإعدادات<br>PC: WASD + الفأرة • F سرقة • Q طعن • E مسدس • R نسخ • V صفارة • Shift جري • يد التحكم مدعومة</div>
+   </div>
   </div>
 
-  <div class="card how">
-   <h2>كيفاش تلعب؟</h2>
-   نتا و5 لاعبين آخرين مخبّيين وسط حشد ديال NPCs، وكلشي كيشبه لبعضو. غير <b>التصرف</b> ديالك هو اللي يقدر يفضحك.<br>
-   <span class="g">سرق</span> الحوايج اللي مضويين بالأخضر باش تربح النقاط — السرقة عادية بلا ما تهز يديك، حتى واحد ما غادي يلاحظك.<br>
-   <b>الصفارة</b> ديالك نتا: صفّر فوقما بغيتي بزر الصفارة (ولا V)، ومن بعد تسنى <b>10 ثواني</b> باش تعاود — غير رد بالك، اللي قريب غادي يسمعك ويعرف جهتك!<br>
-   <b>ما كاينش إقصاء بالنقاط:</b> كلشي كيلعب حتى يسالي الوقت (5 دقائق) — إلا متّي كترجع بهوية جديدة وكتكمّل، و<b>أعلى نقاط في الأخير هو اللي يربح</b>. النقاط ديال الآخرين مخبّية، ما غاديش تعرف واش سرقتي كفاية.<br>
-   شفتي شي واحد كيجري، كيتحرك جنباً، ولا كيدور بسرعة؟ هذاك لاعب! <b>اطعنو</b> بالسكين (ساكت) ولا <span class="r">ضربو بالمسدس</span> من بعيد — <b>ما كاينة حتى علامة حمراء على القاتل</b>، كيبقى مخبّي وكيعرفو غير جهة الصوت. القتلة الصحيحة <b>+100</b>، وإلا قتلتي NPC بريء <span class="r">−100</span> غير في النقاط، بلا ما تتفضح.<br>
-   امشي بشوية، وقف، دور غير بشوية… <b>تصرّف عادي</b>.<br>
-   قرّب من شي شخصية واضغط زر <b>نسخ الشكل</b> (ولا R) باش تولي كتشبه ليها بالضبط — غادي يوليو جوج بنفس الشكل وما يقدروش يعرفوك بسرعة. النسخ كل <b>5 ثواني</b>، وإلا شافك شي واحد ونتا كتنسخ غادي يبقى شاك فيك.
-  </div>
-
-  <div class="card">
-   <h2>الإعدادات</h2>
-   <div class="setrow"><label>الجودة</label>
-    <select id="set-quality">
-     <option value="auto">تلقائي (موصى بها)</option>
-     <option value="perf">أداء</option>
-     <option value="balanced">متوازن</option>
-     <option value="beauty">جمال</option>
-     <option value="ultra">قصوى ⚠ تقدر تسخّن التيليفون</option>
-    </select></div>
-   <div class="setrow"><label>الصوت</label><input type="range" id="set-volume" min="0" max="100" value="80"></div>
-   <div class="setrow"><label>حجم الأزرار</label><input type="range" id="set-btnsize" min="70" max="140" value="100"></div>
-   <div class="setrow"><label>شفافية الأزرار</label><input type="range" id="set-btnop" min="30" max="100" value="90"></div>
-   <div class="setrow"><label>عداد FPS</label><input type="checkbox" id="set-fps" style="width:22px;height:22px;accent-color:#e8a54b"></div>
-   <div class="setrow"><label>ذكاء يعمّر الغرفة</label><input type="checkbox" id="set-aifill" checked style="width:22px;height:22px;accent-color:#e8a54b"></div>
-  </div>
-  <div class="foot">التحكم: عصا التحكم على اليسار • الأزرار على اليمين • جرّ الشاشة باش تدور الكاميرا<br>PC: WASD + الفأرة • F سرقة • Q طعن • مسدس بالضغط • Shift جري • يد التحكم مدعومة</div>
+  <div class="playbar"><button class="bigplay" id="btn-solo">العب دابا</button></div>
  </div>
 </div>
 
@@ -247,7 +352,6 @@ input,select{font-family:inherit}
  <button class="sysbtn" id="btn-full" aria-label="ملء الشاشة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
  <canvas id="minimap" width="208" height="208"></canvas>
  <div id="killfeed"></div>
- <div id="reveal-arrow">▲</div>
  <div id="crosshair"></div>
  <div id="suspicion">⚠ تصرفك مشبوه!</div>
  <div id="toast"></div>
@@ -262,6 +366,19 @@ input,select{font-family:inherit}
  <button class="abtn" id="btn-sprint" aria-label="جري"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="8" r="4.5" fill="currentColor" stroke="none"/><path d="M28 16 L20 26 L26 32 L24 42M20 26 L12 30M28 16 L36 22 L42 20M26 32 L34 38 L40 36"/></svg></button>
  <button class="abtn" id="btn-whistle" aria-label="صفارة"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h18l14-6v8l-9 3"/><circle cx="20" cy="31" r="11" fill="currentColor" stroke="none" opacity=".9"/><circle cx="20" cy="31" r="4" fill="#140d08" stroke="none"/><path d="M38 30q4 4 0 9M42 26q7 8 0 17" opacity=".85"/></svg><span id="whistle-cd"></span></button>
  <button class="abtn" id="btn-morph" aria-label="نسخ الشكل"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="17" cy="15" r="6"/><path d="M8 38q2-9 9-9t9 9" opacity=".65"/><circle cx="33" cy="15" r="6"/><path d="M24 38q2-9 9-9t9 9"/><path d="M21 24h7M25 20l4 4-4 4"/></svg><span id="morph-cd"></span></button>
+</div>
+
+
+<div id="editor-bar">
+ <div class="etitle">تعديل الأزرار</div>
+ <div class="esub">جرّ أي زر لبلاصتو — <span id="ed-selected">اختار زر</span></div>
+ <div class="erow"><label>حجم الزر</label><input type="range" id="ed-size" min="55" max="170" value="100"></div>
+ <div class="erow"><label>شفافية الزر</label><input type="range" id="ed-op" min="25" max="100" value="100"></div>
+ <div class="ebtns">
+  <button id="ed-done">سالينا — حفظ</button>
+  <button id="ed-reset">رجّع الأصلي</button>
+  <button id="ed-cancel">إلغاء</button>
+ </div>
 </div>
 
 <div id="countdown">3</div>
@@ -279,6 +396,7 @@ input,select{font-family:inherit}
   <h2>إيقاف مؤقت</h2>
   <div class="sub2">اللعبة واقفة — حتى واحد ما غادي يصيدك هنا 😌</div>
   <div class="actions"><button id="btn-resume" style="background:linear-gradient(180deg,#ffd9a0,#e8a54b);color:#1c1206">كمّل ▶</button></div>
+  <div class="actions"><button id="btn-edit-layout2" style="background:rgba(46,160,67,.18);color:#c9f7cf;border:1.5px solid rgba(126,231,135,.6)">تعديل الأزرار</button></div>
   <div class="actions"><button id="btn-quit" style="background:rgba(255,255,255,.08);color:#f5ead9">اخرج للقائمة</button></div>
  </div>
 </div>
