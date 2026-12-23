@@ -74,6 +74,10 @@ for(let i=0;i<12;i++){
   await A.waitForTimeout(600);
 }
 ok('steal event syncs to A',stealSynced,`items ${itemsBefore} -> fewer`);
+// silent steal online: A's client must play NO steal sound for B's steal
+const aAudio=await A.evaluate(()=>window.__AN.audioStats());
+ok('online steal is silent on other client',
+  aAudio.stealWorld===0&&aAudio.stealPrivate===0,JSON.stringify(aAudio));
 
 await browser.close();
 console.log(fails?`E2E FAILED ${fails}`:'E2E ALL PASS');
