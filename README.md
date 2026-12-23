@@ -6,7 +6,9 @@ Amine sent (2026-12-22). Original code, art and text — no copied assets.
 ## How it plays
 You + 5 hidden players blend into a crowd of identical-looking NPCs.
 - Steal green-glowing objects for points — no raised-hands animation,
-  normal posture, item just disappears, no AI suspicion from the steal.
+  normal posture, and SILENT (2026-12-23): no world sound at all, nobody
+  hears the loot being taken; only a soft private tick in the thief's ears
+  and the item quietly fades. No AI suspicion from the steal itself.
 - Morph-copy (Amine's ruling 2026-12-22, replaces the act-normal button):
   press near a character (<=3.2m) to become an exact duplicate of their look
   (outfit/hat/colours), 5s cooldown on the button. Morphing out of AI sight
@@ -14,8 +16,12 @@ You + 5 hidden players blend into a crowd of identical-looking NPCs.
   morph occasionally near NPCs. Synced online.
 - Whistle is manual (Amine's ruling 2026-12-22): press the whistle button
   (or V / gamepad LB) whenever you want; 10s cooldown shown on the button.
-  Nearby rivals hear it and learn your direction — taunt at your own risk.
-  No forced/auto whistle. AI rivals also whistle occasionally by choice.
+  Nearby rivals hear it — taunt at your own risk. No forced/auto whistle.
+  AI rivals also whistle occasionally by choice.
+- Spatial audio (2026-12-23): whistle/gunshot/stab/footsteps use HRTF
+  PannerNodes, listener at the player's head facing the camera direction,
+  so left/right/front/back and distance are identified BY LISTENING.
+  The whistle direction arrow/mark was removed entirely.
 - No elimination by points (Amine's ruling 2026-12-22): everyone plays
   until the timer ends. Rival scores stay hidden.
 - Stab (quiet) or shoot from far: NO red/reveal mark on the killer
@@ -40,7 +46,18 @@ You + 5 hidden players blend into a crowd of identical-looking NPCs.
 Joystick left, action buttons right (stab / shoot / steal / sprint / morph-copy / whistle),
 drag to orbit camera. PC: WASD + mouse drag, F steal, Q stab, E/Space shoot,
 R morph-copy, V whistle, Shift sprint. Gamepad supported. Quality tiers incl. قصوى,
-button size/opacity settings, FPS toggle.
+global button size/opacity, FPS toggle.
+- Button layout editor (2026-12-23 «t3dil azrar»): from settings or pause,
+  drag any button (incl. joystick) anywhere, per-button size/opacity sliders,
+  saved in localStorage, reset-to-default, cancel restores.
+- Main lobby (2026-12-23): live Western-town 3D backdrop, identity card with
+  editable name + look picker, solo/online mode tabs, real map thumbnails,
+  difficulty, how-to-play with current rules, settings, sticky play button.
+- Characters v2 (2026-12-23): proper proportions, two-segment limbs with
+  elbow/knee bend, painted faces (eyes/brows/beard/glasses), themed clothing
+  (western vest/boots, office tie/blazer, souk djellaba/turban/fez/scarf),
+  hair styles and body variety — shared geometry/texture caches for crowd
+  performance.
 
 ## Online
 Public rooms, no invite code: create a room and it appears in everyone's list,
